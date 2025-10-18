@@ -26,7 +26,7 @@ const recognizeTextFlow = ai.defineFlow(
   },
   async (input) => {
     const {text} = await ai.generate({
-        model: 'gemini-1.5-flash',
+        model: 'googleai/gemini-pro-vision',
         prompt: [
             {text: 'Perform OCR on the following image and extract all text content.'},
             {media: {url: input.photoDataUri}},
