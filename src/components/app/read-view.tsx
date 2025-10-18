@@ -10,7 +10,7 @@ import { Slider } from '@/components/ui/slider';
 import { Label } from '@/components/ui/label';
 import { useToast } from '@/hooks/use-toast';
 import { Textarea } from '@/components/ui/textarea';
-import { provideSpokenFeedback } from '@/ai/flows/provide-spoken-feedback-flow';
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 
 interface IWindow extends Window {
   SpeechRecognition: any;
@@ -24,6 +24,8 @@ const getSpeechRecognition = () => {
   return null;
 }
 
+const normalizeWord = (word: string) => word.replace(/[^a-zA-Z0-9'-]/g, '').toLowerCase();
+
 export function ReadView() {
   const searchParams = useSearchParams();
   const { toast } = useToast();
@@ -36,30 +38,12 @@ export function ReadView() {
   const [wordStates, setWordStates] = useState<('pending' | 'correct' | 'incorrect')[]>(() => Array(words.length).fill('pending'));
   const [fontSize, setFontSize] = useState(24);
   const [liveTranscript, setLiveTranscript] = useState('');
+  const [lastError, setLastError] = useState<string | null>(null);
   
   const recognitionRef = useRef<any>(null);
-  const lastProcessedIndex = useRef(0);
-  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const finalTranscriptTimeoutRef = useRef<NodeJS.Timeout | null>(null);
 
-  const showFeedback = useCallback(async (isCorrect: boolean, mistake?: string) => {
-    const accuracy = isCorrect ? 1 : 0;
-    try {
-      const { media } = await provideSpokenFeedback({ accuracy, mistake });
-      if (audioRef.current) {
-        audioRef.current.src = media;
-        audioRef.current.play();
-      }
-    } catch (error) {
-      console.error('Error providing spoken feedback:', error);
-      toast({
-        variant: 'destructive',
-        title: 'Feedback Error',
-        description: 'Could not generate audio feedback.',
-      });
-    }
-  }, [toast]);
-  
-  const processTranscript = useCallback((transcript: string, isFinal: boolean) => {
+  const processTranscript = useCallback((transcript: string) => {
     setLiveTranscript(transcript);
     const spokenWords = transcript.toLowerCase().trim().split(/\s+/).filter(w => w.length > 0);
   
@@ -70,47 +54,61 @@ export function ReadView() {
     let tempCurrentWordIndex = currentWordIndex;
     const newStates = [...wordStates];
     let madeChange = false;
-  
-    // Process words from the last known good position
-    for (let i = lastProcessedIndex.current; i < spokenWords.length; i++) {
-      if (tempCurrentWordIndex >= words.length) break;
-  
-      const spokenWord = spokenWords[i];
-      const targetWord = words[tempCurrentWordIndex]?.replace(/[^a-zA-Z0-9'-]/g, '').toLowerCase();
-  
+
+    spokenWords.forEach((spokenWord) => {
+      if (tempCurrentWordIndex >= words.length) return;
+
+      const targetWord = normalizeWord(words[tempCurrentWordIndex]);
+
       if (spokenWord === targetWord) {
         if (newStates[tempCurrentWordIndex] !== 'correct') {
           newStates[tempCurrentWordIndex] = 'correct';
           madeChange = true;
         }
-        lastProcessedIndex.current = i + 1;
         tempCurrentWordIndex++;
-      } else if (isFinal) { // Only mark as incorrect on final results
-        if (newStates[tempCurrentWordIndex] !== 'incorrect') {
-            newStates[tempCurrentWordIndex] = 'incorrect';
-            const mistake = `You said '${spokenWord}', but the word is '${words[tempCurrentWordIndex]}'.`;
-            showFeedback(false, mistake);
-            
-            // Still advance to the next word to allow continuous reading
-            lastProcessedIndex.current = i + 1;
-            tempCurrentWordIndex++;
+      } else {
+        // Look ahead for a match
+        let foundMatch = false;
+        for (let i = 1; i < 5 && (tempCurrentWordIndex + i) < words.length; i++) {
+          if (spokenWord === normalizeWord(words[tempCurrentWordIndex + i])) {
+            // Mark skipped words as incorrect
+            for (let j = 0; j < i; j++) {
+              if (newStates[tempCurrentWordIndex + j] !== 'incorrect') {
+                newStates[tempCurrentWordIndex + j] = 'incorrect';
+                madeChange = true;
+              }
+            }
+             const mistake = `You skipped from '${words[tempCurrentWordIndex]}' to '${words[tempCurrentWordIndex + i]}'.`;
+             setLastError(mistake);
+            tempCurrentWordIndex += i; // Move to the matched word
+            // Now process the current match
+            newStates[tempCurrentWordIndex] = 'correct';
             madeChange = true;
+            tempCurrentWordIndex++;
+            foundMatch = true;
+            break;
+          }
+        }
+
+        if (!foundMatch) {
+            if (newStates[tempCurrentWordIndex] !== 'incorrect') {
+                newStates[tempCurrentWordIndex] = 'incorrect';
+                const mistake = `You said '${spokenWord}', but the word was '${words[tempCurrentWordIndex]}'.`;
+                setLastError(mistake);
+                madeChange = true;
+            }
+            // Move to the next word to allow continuous reading
+            tempCurrentWordIndex++;
         }
       }
-    }
+    });
   
     if (madeChange) {
       setWordStates(newStates);
       setCurrentWordIndex(tempCurrentWordIndex);
     }
-
-    if (isFinal) {
-        // Reset for the next phrase, but keep processing from where we left off.
-        const transcriptWords = transcript.split(' ');
-        lastProcessedIndex.current = transcriptWords.length;
-    }
   
-  }, [currentWordIndex, words, showFeedback, wordStates]);
+  }, [currentWordIndex, words, wordStates]);
 
   useEffect(() => {
     const SpeechRecognition = getSpeechRecognition();
@@ -125,30 +123,34 @@ export function ReadView() {
     
     recognitionRef.current = new SpeechRecognition();
     const recognition = recognitionRef.current;
-    recognition.continuous = true; // Keep listening
-    recognition.interimResults = true; // Get results as they are being spoken
+    recognition.continuous = true;
+    recognition.interimResults = true;
     recognition.lang = 'en-US';
 
-    let fullTranscript = '';
+    let finalTranscript = '';
 
     recognition.onresult = (event: any) => {
-      let interimTranscript = '';
-      let finalTranscriptChunk = '';
+       if (finalTranscriptTimeoutRef.current) {
+        clearTimeout(finalTranscriptTimeoutRef.current);
+      }
 
+      let interimTranscript = '';
       for (let i = event.resultIndex; i < event.results.length; ++i) {
         if (event.results[i].isFinal) {
-          finalTranscriptChunk += event.results[i][0].transcript;
+          finalTranscript += event.results[i][0].transcript;
         } else {
           interimTranscript += event.results[i][0].transcript;
         }
       }
+
+      processTranscript(finalTranscript + interimTranscript);
       
-      if (finalTranscriptChunk) {
-        fullTranscript += finalTranscriptChunk;
-        processTranscript(fullTranscript, true);
-      } else if (interimTranscript) {
-        processTranscript(fullTranscript + interimTranscript, false);
-      }
+      finalTranscriptTimeoutRef.current = setTimeout(() => {
+        if(interimTranscript){
+            finalTranscript += interimTranscript + ' ';
+            processTranscript(finalTranscript);
+        }
+      }, 3000);
     };
 
     recognition.onerror = (event: any) => {
@@ -163,7 +165,6 @@ export function ReadView() {
     };
 
     recognition.onend = () => {
-        // The service can sometimes stop. If we still want to be listening, restart it.
         if (isListening) {
             recognitionRef.current.start();
         }
@@ -172,6 +173,9 @@ export function ReadView() {
     return () => {
       if (recognitionRef.current) {
         recognitionRef.current.stop();
+      }
+      if (finalTranscriptTimeoutRef.current) {
+        clearTimeout(finalTranscriptTimeoutRef.current);
       }
     };
   }, [processTranscript, toast, isListening]);
@@ -187,16 +191,16 @@ export function ReadView() {
   useEffect(() => {
     if (currentWordIndex > 0 && currentWordIndex === words.length) {
       setIsListening(false);
-      showFeedback(true, "Excellent! You have completed the text. Well done.");
+       setLastError("Excellent! You have completed the text. Well done.");
     }
-  }, [currentWordIndex, words.length, showFeedback]);
+  }, [currentWordIndex, words.length]);
 
   const toggleListening = () => {
-    if (currentWordIndex >= words.length && words.length > 0) { // Reset if finished
+    if (currentWordIndex >= words.length && words.length > 0) {
       setCurrentWordIndex(0);
       setWordStates(Array(words.length).fill('pending'));
       setLiveTranscript('');
-      lastProcessedIndex.current = 0;
+      setLastError(null);
       setIsListening(true);
     } else {
       setIsListening(prev => !prev);
@@ -218,7 +222,6 @@ export function ReadView() {
 
   return (
     <Card className="w-full max-w-4xl shadow-lg">
-      <audio ref={audioRef} className="hidden" />
       <CardHeader>
         <CardTitle>Reading Practice</CardTitle>
         <CardDescription>Read the text below. The app will follow along.</CardDescription>
@@ -249,7 +252,7 @@ export function ReadView() {
                 onValueChange={(value) => setFontSize(value[0])}
               />
             </div>
-             <div>
+            <div>
                 <Label htmlFor="transcript-box" className="mb-2 block text-sm font-medium text-muted-foreground">What I Hear...</Label>
                 <Textarea
                     id="transcript-box"
@@ -259,6 +262,14 @@ export function ReadView() {
                     placeholder="Your speech will appear here in real-time..."
                 />
             </div>
+            {lastError && (
+              <Alert variant={wordStates.includes('incorrect') ? "destructive" : "default"} className="mt-4">
+                <AlertTitle>{wordStates.includes('incorrect') ? "Suggestion" : "Great job!"}</AlertTitle>
+                <AlertDescription>
+                  {lastError}
+                </AlertDescription>
+              </Alert>
+            )}
         </div>
       </CardContent>
       <CardFooter className="flex flex-col sm:flex-row justify-end items-center gap-4">
@@ -277,3 +288,5 @@ export function ReadView() {
     </Card>
   );
 }
+
+    
