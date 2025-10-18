@@ -8,7 +8,7 @@ import { Card, CardContent, CardFooter, CardHeader, CardTitle } from '@/componen
 import { Camera, ScanText, Loader, AlertCircle } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
-import { recognizeText } from '@/ai/flows/recognize-text-flow';
+import { recognizeTextFromImage } from '@/app/actions/recognize-text';
 
 export function ScanView() {
   const [text, setText] = useState('');
@@ -73,8 +73,8 @@ export function ScanView() {
       const dataUri = canvas.toDataURL('image/jpeg');
       
       try {
-        const result = await recognizeText({ photoDataUri: dataUri });
-        setText(result.text);
+        const resultText = await recognizeTextFromImage(dataUri);
+        setText(resultText);
         toast({
           title: "Text Recognized",
           description: "The text from the camera has been extracted.",
@@ -84,7 +84,7 @@ export function ScanView() {
         toast({
           variant: 'destructive',
           title: "Scan Failed",
-          description: "Could not recognize text from the image. Please try again.",
+          description: "Could not recognize text from the image. Please make sure the Cloud Vision API is enabled for your project and that billing is set up.",
         })
       }
     }
