@@ -295,7 +295,7 @@ export function ReadView() {
 
   const getFeedbackVariant = () => {
     if (recognitionStatus === 'complete' || (feedbackMessage && encouragements.includes(feedbackMessage))) {
-        return "default";
+        return "success";
     }
     if (wordStates.includes('incorrect')) {
         return "destructive";
