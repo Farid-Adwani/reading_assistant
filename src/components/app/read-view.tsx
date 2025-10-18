@@ -304,13 +304,15 @@ export function ReadView() {
           className="p-6 border rounded-lg bg-white dark:bg-slate-900 transition-all" 
           style={{ fontSize: `${fontSize}px`, lineHeight: 1.8 }}
         >
-          {words.map((word, index) => (
-            <Word
-              key={index}
-              word={word}
-              state={wordStates[index] === 'correct' ? 'correct' : wordStates[index] === 'incorrect' ? 'incorrect' : index === currentWordIndex ? (masterListeningSwitch.current ? 'current' : 'pending') : 'pending'}
-            />
-          ))}
+          <p className="flex flex-wrap">
+            {words.map((word, index) => (
+              <Word
+                key={index}
+                word={word}
+                state={wordStates[index] === 'correct' ? 'correct' : wordStates[index] === 'incorrect' ? 'incorrect' : index === currentWordIndex ? (masterListeningSwitch.current ? 'current' : 'pending') : 'pending'}
+              />
+            ))}
+          </p>
         </div>
 
         <div className="mt-6 pt-6 border-t space-y-4">
