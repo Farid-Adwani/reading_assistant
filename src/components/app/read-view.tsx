@@ -36,7 +36,6 @@ export function ReadView() {
   
   const words = useMemo(() => textToRead.trim().split(/\s+/).filter(w => w.length > 0), [textToRead]);
   
-  const [isListening, setIsListening] = useState(false);
   const [recognitionStatus, setRecognitionStatus] = useState<RecognitionStatus>('idle');
   const [currentWordIndex, setCurrentWordIndex] = useState(0);
   const [wordStates, setWordStates] = useState<('pending' | 'correct' | 'incorrect')[]>(() => Array(words.length).fill('pending'));
@@ -49,11 +48,24 @@ export function ReadView() {
   const accumulatedTranscriptRef = useRef('');
   const audioRef = useRef<HTMLAudioElement>(null);
   const [isSpeakingFeedback, setIsSpeakingFeedback] = useState(false);
+  const masterListeningSwitch = useRef(false);
 
+  const stopRecognition = useCallback(() => {
+    if (recognitionRef.current) {
+        recognitionRef.current.stop();
+    }
+  }, []);
+
+  const startRecognition = useCallback(() => {
+    if (recognitionRef.current && masterListeningSwitch.current) {
+        recognitionRef.current.start();
+    }
+  }, []);
 
   const handleFeedback = useCallback(async (expected: string, actual: string) => {
-    setLastError(`You said '${actual}', but the word was '${expected}'. Try again!`);
+    setLastError(`You said '${actual}'. The word is '${expected}'. Try again.`);
     setIsSpeakingFeedback(true);
+    stopRecognition(); // Pause recognition
     try {
       const { media } = await provideSpokenFeedback({ 
         accuracy: 0, 
@@ -64,6 +76,10 @@ export function ReadView() {
       if (audioRef.current && media) {
         audioRef.current.src = media;
         audioRef.current.play();
+      } else {
+        // If audio fails, manually restart recognition
+        startRecognition();
+        setIsSpeakingFeedback(false);
       }
     } catch (error) {
       console.error("Error getting audio feedback:", error);
@@ -72,10 +88,10 @@ export function ReadView() {
         title: "Could not get audio feedback",
         description: "There was an issue with the AI feedback service.",
       });
-    } finally {
-      // isSpeakingFeedback is set to false in the onended event of the audio element
+      startRecognition(); // Restart recognition on error
+      setIsSpeakingFeedback(false);
     }
-  }, [toast]);
+  }, [toast, stopRecognition, startRecognition]);
 
 
   const processTranscript = useCallback((transcript: string) => {
@@ -91,36 +107,35 @@ export function ReadView() {
     let tempWordStates = [...wordStates];
     let madeChange = false;
     
-    // Find where the user started speaking from in the original text
     const targetWord = normalizeWord(words[tempCurrentWordIndex]);
     const startIndexInSpoken = spokenWords.findIndex(sw => normalizeWord(sw) === targetWord);
 
-    if (startIndexInSpoken !== -1) { // User said the correct word
-      for (let i = startIndexInSpoken; i < spokenWords.length; i++) {
-        if (tempCurrentWordIndex >= words.length) break;
+    if (startIndexInSpoken !== -1) { 
+      // Found the word we were stuck on, let's process from there
+      let spokenIndex = startIndexInSpoken;
+      while (spokenIndex < spokenWords.length && tempCurrentWordIndex < words.length) {
+          const expected = normalizeWord(words[tempCurrentWordIndex]);
+          const actual = normalizeWord(spokenWords[spokenIndex]);
 
-        const spokenWord = spokenWords[i];
-        const normalizedSpoken = normalizeWord(spokenWord);
-        const nextTargetWord = normalizeWord(words[tempCurrentWordIndex]);
-
-        if (normalizedSpoken === nextTargetWord) {
-          if (tempWordStates[tempCurrentWordIndex] !== 'correct') {
-            tempWordStates[tempCurrentWordIndex] = 'correct';
-            madeChange = true;
+          if (expected === actual) {
+              if (tempWordStates[tempCurrentWordIndex] !== 'correct') {
+                  tempWordStates[tempCurrentWordIndex] = 'correct';
+                  madeChange = true;
+              }
+              setLastError(null);
+              tempCurrentWordIndex++;
+              spokenIndex++;
+          } else {
+              if (tempWordStates[tempCurrentWordIndex] !== 'incorrect') {
+                  tempWordStates[tempCurrentWordIndex] = 'incorrect';
+                  madeChange = true;
+                  handleFeedback(words[tempCurrentWordIndex], spokenWords[spokenIndex]);
+              }
+              break; 
           }
-          tempCurrentWordIndex++;
-          setLastError(null); // Clear error on correct word
-        } else {
-          // Incorrect word found, stop processing this chunk
-          if (tempWordStates[tempCurrentWordIndex] !== 'incorrect') {
-            tempWordStates[tempCurrentWordIndex] = 'incorrect';
-            madeChange = true;
-            handleFeedback(words[tempCurrentWordIndex], spokenWord);
-          }
-          break; 
-        }
       }
-    } else { // User did not say the current expected word
+    } else { 
+      // User did not say the current expected word
       if (tempWordStates[tempCurrentWordIndex] !== 'incorrect') {
         const firstSpoken = spokenWords[0] || '...';
         tempWordStates[tempCurrentWordIndex] = 'incorrect';
@@ -129,7 +144,6 @@ export function ReadView() {
       }
     }
 
-
     if (madeChange) {
       setWordStates(tempWordStates);
       setCurrentWordIndex(tempCurrentWordIndex);
@@ -137,11 +151,11 @@ export function ReadView() {
     
     accumulatedTranscriptRef.current = '';
     
-    if (tempCurrentWordIndex < words.length && isListening) {
+    if (tempCurrentWordIndex < words.length && masterListeningSwitch.current && !isSpeakingFeedback) {
       setTimeout(() => setRecognitionStatus('listening'), 100);
     }
 
-  }, [currentWordIndex, words, wordStates, isListening, handleFeedback]);
+  }, [currentWordIndex, words, wordStates, handleFeedback, isSpeakingFeedback]);
 
 
   useEffect(() => {
@@ -165,6 +179,7 @@ export function ReadView() {
       if (speechTimeoutRef.current) {
         clearTimeout(speechTimeoutRef.current);
       }
+      if (isSpeakingFeedback) return;
 
       let interimTranscript = '';
       let finalTranscriptForChunk = '';
@@ -186,7 +201,7 @@ export function ReadView() {
         if (accumulatedTranscriptRef.current.trim().length > 0) {
           processTranscript(accumulatedTranscriptRef.current.trim());
         }
-      }, 500); // Shortened timeout
+      }, 500); 
     };
 
     recognition.onerror = (event: any) => {
@@ -196,42 +211,41 @@ export function ReadView() {
           title: "Speech Recognition Error",
           description: `Error: ${event.error}. Please check your microphone.`,
         });
-        setIsListening(false);
+        masterListeningSwitch.current = false;
         setRecognitionStatus('idle');
       }
     };
 
     recognition.onend = () => {
-        if (isListening) {
-            recognitionRef.current.start();
+        if (masterListeningSwitch.current && !isSpeakingFeedback) {
+            startRecognition();
         } else {
             setRecognitionStatus('idle');
         }
     }
 
     return () => {
-      if (recognitionRef.current) {
-        recognitionRef.current.stop();
-      }
+      stopRecognition();
       if (speechTimeoutRef.current) {
         clearTimeout(speechTimeoutRef.current);
       }
     };
-  }, [processTranscript, toast, isListening]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   
   useEffect(() => {
-    if (isListening) {
-      recognitionRef.current?.start();
+    if (masterListeningSwitch.current) {
+      startRecognition();
       setRecognitionStatus('listening');
     } else {
-      recognitionRef.current?.stop();
+      stopRecognition();
       setRecognitionStatus('idle');
     }
-  }, [isListening]);
+  }, [masterListeningSwitch.current, startRecognition, stopRecognition]);
 
   useEffect(() => {
     if (currentWordIndex > 0 && currentWordIndex === words.length) {
-      setIsListening(false);
+      masterListeningSwitch.current = false;
       setRecognitionStatus('complete');
       setLastError("Excellent! You have completed the text. Well done.");
     }
@@ -239,16 +253,17 @@ export function ReadView() {
 
   const toggleListening = () => {
     if (recognitionStatus === 'complete' || (currentWordIndex >= words.length && words.length > 0)) {
-      // Reset for another go
       setCurrentWordIndex(0);
       setWordStates(Array(words.length).fill('pending'));
       setLiveTranscript('');
       setLastError(null);
       accumulatedTranscriptRef.current = '';
-      setIsListening(true);
+      masterListeningSwitch.current = true;
     } else {
-      setIsListening(prev => !prev);
+      masterListeningSwitch.current = !masterListeningSwitch.current;
     }
+    // Force a re-render to update button text/state
+    setRecognitionStatus(masterListeningSwitch.current ? 'listening' : 'idle');
   };
   
   if (!words.length || words[0] === '') {
@@ -265,18 +280,24 @@ export function ReadView() {
   }
   
   const getStatusIndicator = () => {
-    switch (recognitionStatus) {
-      case 'listening':
-        return <div className="flex items-center text-blue-500"><Mic className="mr-2 h-4 w-4 animate-pulse" />Listening...</div>;
-      case 'processing':
-        return <div className="flex items-center text-gray-500"><Loader className="mr-2 h-4 w-4 animate-spin" />Processing...</div>;
-      case 'complete':
-        return <div className="flex items-center text-green-500"><CheckCircle className="mr-2 h-4 w-4" />Complete!</div>;
-      case 'idle':
-      default:
-        return <div className="flex items-center text-gray-500"><MicOff className="mr-2 h-4 w-4" />Not Listening</div>;
+    const isListening = masterListeningSwitch.current && !isSpeakingFeedback;
+
+    if (recognitionStatus === 'complete') {
+      return <div className="flex items-center text-green-500"><CheckCircle className="mr-2 h-4 w-4" />Complete!</div>;
     }
+    if (isListening) {
+      return <div className="flex items-center text-blue-500"><Mic className="mr-2 h-4 w-4 animate-pulse" />Listening...</div>;
+    }
+    if (recognitionStatus === 'processing' || isSpeakingFeedback) {
+      return <div className="flex items-center text-gray-500"><Loader className="mr-2 h-4 w-4 animate-spin" />Processing...</div>;
+    }
+    return <div className="flex items-center text-gray-500"><MicOff className="mr-2 h-4 w-4" />Not Listening</div>;
   };
+
+  const handleAudioEnd = () => {
+    setIsSpeakingFeedback(false);
+    startRecognition();
+  }
 
   return (
     <Card className="w-full max-w-4xl shadow-lg">
@@ -293,7 +314,7 @@ export function ReadView() {
             <Word
               key={index}
               word={word}
-              state={index < currentWordIndex ? wordStates[index] : (index === currentWordIndex ? (isListening ? 'current' : 'pending') : 'pending')}
+              state={index < currentWordIndex ? wordStates[index] : (index === currentWordIndex ? (masterListeningSwitch.current ? 'current' : 'pending') : 'pending')}
             />
           ))}
         </div>
@@ -331,11 +352,11 @@ export function ReadView() {
               </Alert>
             )}
         </div>
-        <audio ref={audioRef} onEnded={() => setIsSpeakingFeedback(false)} className="hidden" />
+        <audio ref={audioRef} onEnded={handleAudioEnd} className="hidden" />
       </CardContent>
       <CardFooter className="flex flex-col sm:flex-row justify-end items-center gap-4">
         <Button onClick={toggleListening} size="lg" className="w-full sm:w-auto" disabled={isSpeakingFeedback}>
-          {isListening ? (
+          {masterListeningSwitch.current ? (
             <>
               <MicOff className="mr-2 h-5 w-5" /> Stop Reading
             </>
