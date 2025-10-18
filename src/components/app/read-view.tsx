@@ -9,6 +9,7 @@ import { Mic, MicOff } from 'lucide-react';
 import { Slider } from '@/components/ui/slider';
 import { Label } from '@/components/ui/label';
 import { useToast } from '@/hooks/use-toast';
+import { Textarea } from '@/components/ui/textarea';
 
 interface IWindow extends Window {
   SpeechRecognition: any;
@@ -33,8 +34,10 @@ export function ReadView() {
   const [currentWordIndex, setCurrentWordIndex] = useState(0);
   const [wordStates, setWordStates] = useState<('pending' | 'correct' | 'incorrect')[]>(() => Array(words.length).fill('pending'));
   const [fontSize, setFontSize] = useState(24);
+  const [liveTranscript, setLiveTranscript] = useState('');
   
   const recognitionRef = useRef<any>(null);
+  const lastProcessedIndex = useRef(0);
 
   const showFeedback = useCallback((message: string, isError = false) => {
     toast({
@@ -44,43 +47,64 @@ export function ReadView() {
     });
   }, [toast]);
   
-  const processTranscript = useCallback((transcript: string) => {
-    if (!transcript) return;
+  const processTranscript = useCallback((transcript: string, isFinal: boolean) => {
+    setLiveTranscript(transcript);
+    const spokenWords = transcript.toLowerCase().trim().split(/\s+/).filter(w => w.length > 0);
   
-    const spokenWord = transcript.trim().toLowerCase().split(/\s+/).pop() || '';
-    const targetWord = words[currentWordIndex]?.replace(/[^a-zA-Z0-9'-]/g, '').toLowerCase();
-  
-    if (spokenWord && targetWord && spokenWord === targetWord) {
-      setWordStates(prev => {
-        const newStates = [...prev];
-        newStates[currentWordIndex] = 'correct';
-        return newStates;
-      });
-      setCurrentWordIndex(prev => prev + 1);
-      
-      if ((currentWordIndex + 1) % 5 === 0 && currentWordIndex < words.length -1) {
-        showFeedback("Keep going, you're doing great!");
-      }
-    } else if (spokenWord && targetWord) {
-      setWordStates(prev => {
-        const newStates = [...prev];
-        newStates[currentWordIndex] = 'incorrect';
-        return newStates;
-      });
-      showFeedback(`You said '${spokenWord}', but the word is '${words[currentWordIndex]}'. Try again.`, true);
-      
-      // Revert to pending for next attempt
-      setTimeout(() => {
-        setWordStates(prev => {
-          const newStates = [...prev];
-          if (newStates[currentWordIndex] === 'incorrect') {
-            newStates[currentWordIndex] = 'pending';
-          }
-          return newStates;
-        });
-      }, 1500);
+    if (spokenWords.length === 0 || currentWordIndex >= words.length) {
+      return;
     }
-  }, [currentWordIndex, words, showFeedback]);
+  
+    let tempCurrentWordIndex = currentWordIndex;
+    const newStates = [...wordStates];
+    let madeChange = false;
+  
+    // Process words from the last known good position
+    for (let i = lastProcessedIndex.current; i < spokenWords.length; i++) {
+      if (tempCurrentWordIndex >= words.length) break;
+  
+      const spokenWord = spokenWords[i];
+      const targetWord = words[tempCurrentWordIndex]?.replace(/[^a-zA-Z0-9'-]/g, '').toLowerCase();
+  
+      if (spokenWord === targetWord) {
+        newStates[tempCurrentWordIndex] = 'correct';
+        lastProcessedIndex.current = i + 1;
+        tempCurrentWordIndex++;
+        madeChange = true;
+      } else if (isFinal) { // Only mark as incorrect on final results
+        newStates[tempCurrentWordIndex] = 'incorrect';
+        showFeedback(`You said '${spokenWord}', but the word is '${words[tempCurrentWordIndex]}'. Try again.`, true);
+        
+        // Don't advance, wait for correction
+        // Reset to pending after a delay for the next attempt
+        setTimeout(() => {
+          setWordStates(prev => {
+            const resetStates = [...prev];
+            if (resetStates[tempCurrentWordIndex] === 'incorrect') {
+              resetStates[tempCurrentWordIndex] = 'pending';
+            }
+            return resetStates;
+          });
+        }, 1500);
+
+        madeChange = true;
+        // Stop processing this chunk on an error
+        break; 
+      }
+    }
+  
+    if (madeChange) {
+      setWordStates(newStates);
+      setCurrentWordIndex(tempCurrentWordIndex);
+    }
+
+    if (isFinal) {
+        // Reset for the next phrase
+        lastProcessedIndex.current = 0;
+        setLiveTranscript(''); // Clear the live transcript box for the next utterance
+    }
+  
+  }, [currentWordIndex, words, showFeedback, wordStates]);
 
   useEffect(() => {
     const SpeechRecognition = getSpeechRecognition();
@@ -95,14 +119,27 @@ export function ReadView() {
     
     recognitionRef.current = new SpeechRecognition();
     const recognition = recognitionRef.current;
-    recognition.continuous = true;
-    recognition.interimResults = false; 
+    recognition.continuous = true; // Keep listening
+    recognition.interimResults = true; // Get results as they are being spoken
     recognition.lang = 'en-US';
 
     recognition.onresult = (event: any) => {
-      const last = event.results.length - 1;
-      const transcript = event.results[last][0].transcript;
-      processTranscript(transcript);
+      let finalTranscript = '';
+      let interimTranscript = '';
+
+      for (let i = event.resultIndex; i < event.results.length; ++i) {
+        if (event.results[i].isFinal) {
+          finalTranscript += event.results[i][0].transcript;
+        } else {
+          interimTranscript += event.results[i][0].transcript;
+        }
+      }
+      
+      if (finalTranscript.trim()) {
+        processTranscript(finalTranscript, true);
+      } else if (interimTranscript.trim()) {
+        processTranscript(interimTranscript, false);
+      }
     };
 
     recognition.onerror = (event: any) => {
@@ -112,16 +149,23 @@ export function ReadView() {
           title: "Speech Recognition Error",
           description: `Error: ${event.error}. Please check your microphone.`,
         });
+        setIsListening(false);
       }
-      setIsListening(false);
     };
+
+    recognition.onend = () => {
+        // The service can sometimes stop. If we still want to be listening, restart it.
+        if (isListening) {
+            recognitionRef.current.start();
+        }
+    }
 
     return () => {
       if (recognitionRef.current) {
         recognitionRef.current.stop();
       }
     };
-  }, [processTranscript, toast]);
+  }, [processTranscript, toast, isListening]); // isListening is now a dependency
   
   useEffect(() => {
     if (isListening) {
@@ -142,6 +186,8 @@ export function ReadView() {
     if (currentWordIndex >= words.length && words.length > 0) { // Reset if finished
       setCurrentWordIndex(0);
       setWordStates(Array(words.length).fill('pending'));
+      setLiveTranscript('');
+      lastProcessedIndex.current = 0;
       setIsListening(true);
     } else {
       setIsListening(prev => !prev);
@@ -181,16 +227,28 @@ export function ReadView() {
           ))}
         </div>
 
-        <div className="mt-6 pt-6 border-t">
-            <Label htmlFor="font-size-slider" className="mb-2 block text-sm font-medium text-muted-foreground">Difficulty (Font Size)</Label>
-            <Slider
-              id="font-size-slider"
-              min={16}
-              max={48}
-              step={2}
-              value={[fontSize]}
-              onValueChange={(value) => setFontSize(value[0])}
-            />
+        <div className="mt-6 pt-6 border-t space-y-4">
+            <div>
+              <Label htmlFor="font-size-slider" className="mb-2 block text-sm font-medium text-muted-foreground">Difficulty (Font Size)</Label>
+              <Slider
+                id="font-size-slider"
+                min={16}
+                max={48}
+                step={2}
+                value={[fontSize]}
+                onValueChange={(value) => setFontSize(value[0])}
+              />
+            </div>
+             <div>
+                <Label htmlFor="transcript-box" className="mb-2 block text-sm font-medium text-muted-foreground">What I Hear...</Label>
+                <Textarea
+                    id="transcript-box"
+                    readOnly
+                    value={liveTranscript}
+                    className="bg-muted text-muted-foreground h-24 resize-none"
+                    placeholder="Your speech will appear here in real-time..."
+                />
+            </div>
         </div>
       </CardContent>
       <CardFooter className="flex flex-col sm:flex-row justify-end items-center gap-4">
