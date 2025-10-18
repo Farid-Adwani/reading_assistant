@@ -62,25 +62,26 @@ export function ReadView() {
   const speak = useCallback((text: string, onEndCallback: () => void) => {
     if (typeof window !== 'undefined' && window.speechSynthesis) {
         isSpeakingRef.current = true;
+        
         if (recognitionRef.current) {
             recognitionRef.current.stop();
         }
         
-        // Cancel any ongoing or queued speech
         window.speechSynthesis.cancel();
         
-        const utterance = new SpeechSynthesisUtterance(text);
-        utterance.onend = () => {
-            isSpeakingRef.current = false;
-            onEndCallback();
-        };
-        utterance.onerror = (e) => {
-            console.error("Speech synthesis error", e);
-            isSpeakingRef.current = false;
-            // Still call the callback to not block the flow
-            onEndCallback();
-        };
-        window.speechSynthesis.speak(utterance);
+        setTimeout(() => {
+            const utterance = new SpeechSynthesisUtterance(text);
+            utterance.onend = () => {
+                isSpeakingRef.current = false;
+                onEndCallback();
+            };
+            utterance.onerror = (e) => {
+                console.error("Speech synthesis error", e);
+                isSpeakingRef.current = false;
+                onEndCallback();
+            };
+            window.speechSynthesis.speak(utterance);
+        }, 50); // Small delay to prevent race conditions
     } else {
         onEndCallback();
     }
@@ -442,3 +443,5 @@ export function ReadView() {
     </Card>
   );
 }
+
+    
