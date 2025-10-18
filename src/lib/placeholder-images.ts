@@ -7,4 +7,9 @@ export type ImagePlaceholder = {
   imageHint: string;
 };
 
-export const PlaceHolderImages: ImagePlaceholder[] = data.placeholderImages;
+const imageMap: { [id: string]: ImagePlaceholder } = {};
+data.placeholderImages.forEach((img) => {
+    imageMap[img.id] = img;
+});
+
+export const placeholderImages = imageMap;

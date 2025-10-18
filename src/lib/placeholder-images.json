@@ -1,3 +1,10 @@
 {
-  "placeholderImages": []
+  "placeholderImages": [
+    {
+      "id": "cameraView",
+      "description": "A simulated camera view showing a page of a book.",
+      "imageUrl": "https://images.unsplash.com/photo-1697800628777-13c65123dc2f?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&ixid=M3w3NDE5ODJ8MHwxfHNlYXJjaHw0fHxib29rJTIwcGFnZXxlbnwwfHx8fDE3NjA4MDg0MjV8MA&ixlib=rb-4.1.0&q=80&w=1080",
+      "imageHint": "book page"
+    }
+  ]
 }
