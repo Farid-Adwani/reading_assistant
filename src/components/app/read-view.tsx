@@ -10,6 +10,7 @@ import { Slider } from '@/components/ui/slider';
 import { Label } from '@/components/ui/label';
 import { useToast } from '@/hooks/use-toast';
 import { Textarea } from '@/components/ui/textarea';
+import { provideSpokenFeedback } from '@/ai/flows/provide-spoken-feedback-flow';
 
 interface IWindow extends Window {
   SpeechRecognition: any;
@@ -38,13 +39,24 @@ export function ReadView() {
   
   const recognitionRef = useRef<any>(null);
   const lastProcessedIndex = useRef(0);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
 
-  const showFeedback = useCallback((message: string, isError = false) => {
-    toast({
-        variant: isError ? "destructive" : "default",
-        title: isError ? "Incorrect" : "Good job!",
-        description: message,
-    });
+  const showFeedback = useCallback(async (isCorrect: boolean, mistake?: string) => {
+    const accuracy = isCorrect ? 1 : 0;
+    try {
+      const { media } = await provideSpokenFeedback({ accuracy, mistake });
+      if (audioRef.current) {
+        audioRef.current.src = media;
+        audioRef.current.play();
+      }
+    } catch (error) {
+      console.error('Error providing spoken feedback:', error);
+      toast({
+        variant: 'destructive',
+        title: 'Feedback Error',
+        description: 'Could not generate audio feedback.',
+      });
+    }
   }, [toast]);
   
   const processTranscript = useCallback((transcript: string, isFinal: boolean) => {
@@ -67,29 +79,23 @@ export function ReadView() {
       const targetWord = words[tempCurrentWordIndex]?.replace(/[^a-zA-Z0-9'-]/g, '').toLowerCase();
   
       if (spokenWord === targetWord) {
-        newStates[tempCurrentWordIndex] = 'correct';
+        if (newStates[tempCurrentWordIndex] !== 'correct') {
+          newStates[tempCurrentWordIndex] = 'correct';
+          madeChange = true;
+        }
         lastProcessedIndex.current = i + 1;
         tempCurrentWordIndex++;
-        madeChange = true;
       } else if (isFinal) { // Only mark as incorrect on final results
-        newStates[tempCurrentWordIndex] = 'incorrect';
-        showFeedback(`You said '${spokenWord}', but the word is '${words[tempCurrentWordIndex]}'. Try again.`, true);
-        
-        // Don't advance, wait for correction
-        // Reset to pending after a delay for the next attempt
-        setTimeout(() => {
-          setWordStates(prev => {
-            const resetStates = [...prev];
-            if (resetStates[tempCurrentWordIndex] === 'incorrect') {
-              resetStates[tempCurrentWordIndex] = 'pending';
-            }
-            return resetStates;
-          });
-        }, 1500);
-
-        madeChange = true;
-        // Stop processing this chunk on an error
-        break; 
+        if (newStates[tempCurrentWordIndex] !== 'incorrect') {
+            newStates[tempCurrentWordIndex] = 'incorrect';
+            const mistake = `You said '${spokenWord}', but the word is '${words[tempCurrentWordIndex]}'.`;
+            showFeedback(false, mistake);
+            
+            // Still advance to the next word to allow continuous reading
+            lastProcessedIndex.current = i + 1;
+            tempCurrentWordIndex++;
+            madeChange = true;
+        }
       }
     }
   
@@ -99,9 +105,9 @@ export function ReadView() {
     }
 
     if (isFinal) {
-        // Reset for the next phrase
-        lastProcessedIndex.current = 0;
-        setLiveTranscript(''); // Clear the live transcript box for the next utterance
+        // Reset for the next phrase, but keep processing from where we left off.
+        const transcriptWords = transcript.split(' ');
+        lastProcessedIndex.current = transcriptWords.length;
     }
   
   }, [currentWordIndex, words, showFeedback, wordStates]);
@@ -123,22 +129,25 @@ export function ReadView() {
     recognition.interimResults = true; // Get results as they are being spoken
     recognition.lang = 'en-US';
 
+    let fullTranscript = '';
+
     recognition.onresult = (event: any) => {
-      let finalTranscript = '';
       let interimTranscript = '';
+      let finalTranscriptChunk = '';
 
       for (let i = event.resultIndex; i < event.results.length; ++i) {
         if (event.results[i].isFinal) {
-          finalTranscript += event.results[i][0].transcript;
+          finalTranscriptChunk += event.results[i][0].transcript;
         } else {
           interimTranscript += event.results[i][0].transcript;
         }
       }
       
-      if (finalTranscript.trim()) {
-        processTranscript(finalTranscript, true);
-      } else if (interimTranscript.trim()) {
-        processTranscript(interimTranscript, false);
+      if (finalTranscriptChunk) {
+        fullTranscript += finalTranscriptChunk;
+        processTranscript(fullTranscript, true);
+      } else if (interimTranscript) {
+        processTranscript(fullTranscript + interimTranscript, false);
       }
     };
 
@@ -165,7 +174,7 @@ export function ReadView() {
         recognitionRef.current.stop();
       }
     };
-  }, [processTranscript, toast, isListening]); // isListening is now a dependency
+  }, [processTranscript, toast, isListening]);
   
   useEffect(() => {
     if (isListening) {
@@ -178,7 +187,7 @@ export function ReadView() {
   useEffect(() => {
     if (currentWordIndex > 0 && currentWordIndex === words.length) {
       setIsListening(false);
-      showFeedback("Excellent! You have completed the text. Well done.");
+      showFeedback(true, "Excellent! You have completed the text. Well done.");
     }
   }, [currentWordIndex, words.length, showFeedback]);
 
@@ -209,6 +218,7 @@ export function ReadView() {
 
   return (
     <Card className="w-full max-w-4xl shadow-lg">
+      <audio ref={audioRef} className="hidden" />
       <CardHeader>
         <CardTitle>Reading Practice</CardTitle>
         <CardDescription>Read the text below. The app will follow along.</CardDescription>
@@ -222,7 +232,7 @@ export function ReadView() {
             <Word
               key={index}
               word={word}
-              state={index === currentWordIndex && isListening ? 'current' : wordStates[index]}
+              state={index < currentWordIndex ? wordStates[index] : (index === currentWordIndex && isListening ? 'current' : 'pending')}
             />
           ))}
         </div>
