@@ -27,6 +27,7 @@ const getSpeechRecognition = () => {
 const normalizeWord = (word: string) => word.replace(/[^a-zA-Z0-9'-]/g, '').toLowerCase();
 
 type RecognitionStatus = 'idle' | 'listening' | 'processing' | 'complete';
+const encouragements = ["Great!", "Nice!", "Awesome!", "Keep it up!", "Excellent!"];
 
 export function ReadView() {
   const searchParams = useSearchParams();
@@ -40,7 +41,7 @@ export function ReadView() {
   const [wordStates, setWordStates] = useState<('pending' | 'correct' | 'incorrect')[]>(() => Array(words.length).fill('pending'));
   const [fontSize, setFontSize] = useState(24);
   const [liveTranscript, setLiveTranscript] = useState('');
-  const [lastError, setLastError] = useState<string | null>(null);
+  const [feedbackMessage, setFeedbackMessage] = useState<string | null>(null);
   
   const recognitionRef = useRef<any>(null);
   const speechTimeoutRef = useRef<NodeJS.Timeout | null>(null);
@@ -58,7 +59,7 @@ export function ReadView() {
   }, []);
 
   const handleFeedback = useCallback((expected: string, actual: string) => {
-    setLastError(`You said '${actual}'. The word is '${expected}'. Try again.`);
+    setFeedbackMessage(`You said '${actual}'. The word is '${expected}'. Try again.`);
   }, []);
 
   const processTranscript = useCallback((transcript: string) => {
@@ -81,7 +82,6 @@ export function ReadView() {
     
     if (startIndexInSpoken === -1) {
         if (spokenWords.length > 0) {
-            // Immediate feedback if they are trying to correct a word and get it wrong again.
             if (wordStates[tempCurrentWordIndex] === 'incorrect') {
                 handleFeedback(words[tempCurrentWordIndex], spokenWordsRaw[0]);
                 accumulatedTranscriptRef.current = '';
@@ -106,7 +106,7 @@ export function ReadView() {
                     tempWordStates[tempCurrentWordIndex] = 'correct';
                     madeChange = true;
                 }
-                setLastError(null);
+                setFeedbackMessage(encouragements[Math.floor(Math.random() * encouragements.length)]);
                 tempCurrentWordIndex++;
                 spokenIndex++;
             } else {
@@ -225,7 +225,7 @@ export function ReadView() {
       if (allCorrect) {
         masterListeningSwitch.current = false;
         setRecognitionStatus('complete');
-        setLastError("Excellent! You have completed the text. Well done.");
+        setFeedbackMessage("Excellent! You have completed the text. Well done.");
         if(recognitionRef.current) recognitionRef.current.stop();
       }
     }
@@ -255,7 +255,7 @@ export function ReadView() {
           }
           
           setCurrentWordIndex(newCurrentWordIndex);
-          setLastError(null);
+          setFeedbackMessage(null);
           setLiveTranscript('');
       }
 
@@ -293,6 +293,26 @@ export function ReadView() {
 
   const isCompleteOrHasErrors = recognitionStatus === 'complete' || wordStates.some(s => s === 'incorrect');
 
+  const getFeedbackVariant = () => {
+    if (recognitionStatus === 'complete' || (feedbackMessage && encouragements.includes(feedbackMessage))) {
+        return "default";
+    }
+    if (wordStates.includes('incorrect')) {
+        return "destructive";
+    }
+    return "default";
+  }
+
+  const getFeedbackTitle = () => {
+    if (recognitionStatus === 'complete') {
+      return "Great job!";
+    }
+    if (feedbackMessage && encouragements.includes(feedbackMessage)) {
+        return "Keep going!";
+    }
+    return "Suggestion";
+  }
+
   return (
     <Card className="w-full max-w-4xl shadow-lg">
       <CardHeader>
@@ -302,7 +322,7 @@ export function ReadView() {
       <CardContent>
         <div 
           className="p-6 border rounded-lg bg-white dark:bg-slate-900 transition-all" 
-          style={{ fontSize: `${fontSize}px`, lineHeight: 1.8 }}
+          style={{ fontSize: `${fontSize}px`, lineHeight: 2.5 }}
         >
           <p className="flex flex-wrap">
             {words.map((word, index) => (
@@ -317,7 +337,7 @@ export function ReadView() {
 
         <div className="mt-6 pt-6 border-t space-y-4">
             <div>
-              <Label htmlFor="font-size-slider" className="mb-2 block text-sm font-medium text-muted-foreground">Difficulty (Font Size)</Label>
+              <Label htmlFor="font-size-slider" className="mb-2 block text-sm font-medium text-muted-foreground">Font Size</Label>
               <Slider
                 id="font-size-slider"
                 min={16}
@@ -338,11 +358,11 @@ export function ReadView() {
                 className="bg-muted text-muted-foreground h-24 resize-none"
                 placeholder="Your speech will appear here in real-time..."
             />
-            {lastError && (
-              <Alert variant={recognitionStatus === 'complete' ? "default" : "destructive"} className="mt-4">
-                <AlertTitle>{recognitionStatus === 'complete' ? "Great job!" : "Suggestion"}</AlertTitle>
+            {feedbackMessage && (
+              <Alert variant={getFeedbackVariant()} className="mt-4">
+                <AlertTitle>{getFeedbackTitle()}</AlertTitle>
                 <AlertDescription>
-                  {lastError}
+                  {feedbackMessage}
                 </AlertDescription>
               </Alert>
             )}
