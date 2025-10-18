@@ -322,7 +322,7 @@ export function ReadView() {
       <CardContent>
         <div 
           className="p-6 border rounded-lg bg-white dark:bg-slate-900 transition-all" 
-          style={{ fontSize: `${fontSize}px`, lineHeight: 2.5 }}
+          style={{ fontSize: `${fontSize}px`, lineHeight: 3 }}
         >
           <p className="flex flex-wrap">
             {words.map((word, index) => (
