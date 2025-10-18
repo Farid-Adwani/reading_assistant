@@ -5,13 +5,12 @@ import { useSearchParams } from 'next/navigation';
 import { Word } from './word';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardFooter, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
-import { Mic, MicOff, Loader, CheckCircle, Volume2 } from 'lucide-react';
+import { Mic, MicOff, Loader, CheckCircle } from 'lucide-react';
 import { Slider } from '@/components/ui/slider';
 import { Label } from '@/components/ui/label';
 import { useToast } from '@/hooks/use-toast';
 import { Textarea } from '@/components/ui/textarea';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
-import { provideSpokenFeedback } from '@/ai/flows/provide-spoken-feedback-flow';
 
 interface IWindow extends Window {
   SpeechRecognition: any;
@@ -46,15 +45,7 @@ export function ReadView() {
   const recognitionRef = useRef<any>(null);
   const speechTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   const accumulatedTranscriptRef = useRef('');
-  const audioRef = useRef<HTMLAudioElement>(null);
-  const [isSpeakingFeedback, setIsSpeakingFeedback] = useState(false);
   const masterListeningSwitch = useRef(false);
-
-  const stopRecognition = useCallback(() => {
-    if (recognitionRef.current) {
-        recognitionRef.current.stop();
-    }
-  }, []);
 
   const startRecognition = useCallback(() => {
     if (recognitionRef.current && masterListeningSwitch.current) {
@@ -62,37 +53,9 @@ export function ReadView() {
     }
   }, []);
 
-  const handleFeedback = useCallback(async (expected: string, actual: string) => {
+  const handleFeedback = useCallback((expected: string, actual: string) => {
     setLastError(`You said '${actual}'. The word is '${expected}'. Try again.`);
-    setIsSpeakingFeedback(true);
-    stopRecognition(); // Pause recognition
-    try {
-      const { media } = await provideSpokenFeedback({ 
-        accuracy: 0, 
-        mistake: 'Incorrect word',
-        expectedWord: expected,
-        actualWord: actual,
-      });
-      if (audioRef.current && media) {
-        audioRef.current.src = media;
-        audioRef.current.play();
-      } else {
-        // If audio fails, manually restart recognition
-        startRecognition();
-        setIsSpeakingFeedback(false);
-      }
-    } catch (error) {
-      console.error("Error getting audio feedback:", error);
-      toast({
-        variant: "destructive",
-        title: "Could not get audio feedback",
-        description: "There was an issue with the AI feedback service.",
-      });
-      startRecognition(); // Restart recognition on error
-      setIsSpeakingFeedback(false);
-    }
-  }, [toast, stopRecognition, startRecognition]);
-
+  }, []);
 
   const processTranscript = useCallback((transcript: string) => {
     const spokenWords = transcript.split(/\s+/).filter(w => w.length > 0);
@@ -151,11 +114,11 @@ export function ReadView() {
     
     accumulatedTranscriptRef.current = '';
     
-    if (tempCurrentWordIndex < words.length && masterListeningSwitch.current && !isSpeakingFeedback) {
+    if (tempCurrentWordIndex < words.length && masterListeningSwitch.current) {
       setTimeout(() => setRecognitionStatus('listening'), 100);
     }
 
-  }, [currentWordIndex, words, wordStates, handleFeedback, isSpeakingFeedback]);
+  }, [currentWordIndex, words, wordStates, handleFeedback]);
 
 
   useEffect(() => {
@@ -179,8 +142,7 @@ export function ReadView() {
       if (speechTimeoutRef.current) {
         clearTimeout(speechTimeoutRef.current);
       }
-      if (isSpeakingFeedback) return;
-
+      
       let interimTranscript = '';
       let finalTranscriptForChunk = '';
 
@@ -217,7 +179,7 @@ export function ReadView() {
     };
 
     recognition.onend = () => {
-        if (masterListeningSwitch.current && !isSpeakingFeedback) {
+        if (masterListeningSwitch.current) {
             startRecognition();
         } else {
             setRecognitionStatus('idle');
@@ -225,7 +187,9 @@ export function ReadView() {
     }
 
     return () => {
-      stopRecognition();
+      if (recognitionRef.current) {
+        recognitionRef.current.stop();
+      }
       if (speechTimeoutRef.current) {
         clearTimeout(speechTimeoutRef.current);
       }
@@ -238,10 +202,12 @@ export function ReadView() {
       startRecognition();
       setRecognitionStatus('listening');
     } else {
-      stopRecognition();
+      if (recognitionRef.current) {
+        recognitionRef.current.stop();
+      }
       setRecognitionStatus('idle');
     }
-  }, [masterListeningSwitch.current, startRecognition, stopRecognition]);
+  }, [startRecognition]);
 
   useEffect(() => {
     if (currentWordIndex > 0 && currentWordIndex === words.length) {
@@ -264,6 +230,17 @@ export function ReadView() {
     }
     // Force a re-render to update button text/state
     setRecognitionStatus(masterListeningSwitch.current ? 'listening' : 'idle');
+    
+    // Manually trigger effect
+     if (masterListeningSwitch.current) {
+      startRecognition();
+      setRecognitionStatus('listening');
+    } else {
+      if (recognitionRef.current) {
+        recognitionRef.current.stop();
+      }
+      setRecognitionStatus('idle');
+    }
   };
   
   if (!words.length || words[0] === '') {
@@ -280,7 +257,7 @@ export function ReadView() {
   }
   
   const getStatusIndicator = () => {
-    const isListening = masterListeningSwitch.current && !isSpeakingFeedback;
+    const isListening = masterListeningSwitch.current;
 
     if (recognitionStatus === 'complete') {
       return <div className="flex items-center text-green-500"><CheckCircle className="mr-2 h-4 w-4" />Complete!</div>;
@@ -288,16 +265,11 @@ export function ReadView() {
     if (isListening) {
       return <div className="flex items-center text-blue-500"><Mic className="mr-2 h-4 w-4 animate-pulse" />Listening...</div>;
     }
-    if (recognitionStatus === 'processing' || isSpeakingFeedback) {
+    if (recognitionStatus === 'processing') {
       return <div className="flex items-center text-gray-500"><Loader className="mr-2 h-4 w-4 animate-spin" />Processing...</div>;
     }
     return <div className="flex items-center text-gray-500"><MicOff className="mr-2 h-4 w-4" />Not Listening</div>;
   };
-
-  const handleAudioEnd = () => {
-    setIsSpeakingFeedback(false);
-    startRecognition();
-  }
 
   return (
     <Card className="w-full max-w-4xl shadow-lg">
@@ -344,7 +316,6 @@ export function ReadView() {
             />
             {lastError && (
               <Alert variant={recognitionStatus === 'complete' ? "default" : "destructive"} className="mt-4">
-                {isSpeakingFeedback && <Volume2 className="h-4 w-4 absolute top-4 right-4 animate-pulse" />}
                 <AlertTitle>{recognitionStatus === 'complete' ? "Great job!" : "Suggestion"}</AlertTitle>
                 <AlertDescription>
                   {lastError}
@@ -352,10 +323,9 @@ export function ReadView() {
               </Alert>
             )}
         </div>
-        <audio ref={audioRef} onEnded={handleAudioEnd} className="hidden" />
       </CardContent>
       <CardFooter className="flex flex-col sm:flex-row justify-end items-center gap-4">
-        <Button onClick={toggleListening} size="lg" className="w-full sm:w-auto" disabled={isSpeakingFeedback}>
+        <Button onClick={toggleListening} size="lg" className="w-full sm:w-auto">
           {masterListeningSwitch.current ? (
             <>
               <MicOff className="mr-2 h-5 w-5" /> Stop Reading
@@ -370,3 +340,5 @@ export function ReadView() {
     </Card>
   );
 }
+
+    
