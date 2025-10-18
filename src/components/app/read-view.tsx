@@ -219,8 +219,19 @@ export function ReadView() {
 
   const toggleListening = () => {
     if (recognitionStatus === 'complete' || (currentWordIndex >= words.length && words.length > 0)) {
-      setCurrentWordIndex(0);
-      setWordStates(Array(words.length).fill('pending'));
+      const firstIncorrectIndex = wordStates.findIndex(s => s === 'incorrect');
+
+      if (firstIncorrectIndex !== -1) {
+        setCurrentWordIndex(firstIncorrectIndex);
+        const newWordStates = [...wordStates];
+        for (let i = firstIncorrectIndex; i < newWordStates.length; i++) {
+          newWordStates[i] = 'pending';
+        }
+        setWordStates(newWordStates);
+      } else {
+        setCurrentWordIndex(0);
+        setWordStates(Array(words.length).fill('pending'));
+      }
       setLiveTranscript('');
       setLastError(null);
       accumulatedTranscriptRef.current = '';
@@ -332,7 +343,7 @@ export function ReadView() {
             </>
           ) : (
             <>
-              <Mic className="mr-2 h-5 w-5" /> {recognitionStatus === 'complete' ? 'Read Again' : 'Start Reading'}
+              <Mic className="mr-2 h-5 w-5" /> {recognitionStatus === 'complete' || wordStates.some(s => s === 'incorrect') ? 'Try Again' : 'Start Reading'}
             </>
           )}
         </Button>
@@ -340,5 +351,3 @@ export function ReadView() {
     </Card>
   );
 }
-
-    
