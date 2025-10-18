@@ -54,54 +54,30 @@ export function ReadView() {
     let tempCurrentWordIndex = currentWordIndex;
     const newStates = [...wordStates];
     let madeChange = false;
-
-    spokenWords.forEach((spokenWord) => {
-      if (tempCurrentWordIndex >= words.length) return;
-
-      const targetWord = normalizeWord(words[tempCurrentWordIndex]);
-
-      if (spokenWord === targetWord) {
-        if (newStates[tempCurrentWordIndex] !== 'correct') {
-          newStates[tempCurrentWordIndex] = 'correct';
-          madeChange = true;
-        }
-        tempCurrentWordIndex++;
-      } else {
-        // Look ahead for a match
-        let foundMatch = false;
-        for (let i = 1; i < 5 && (tempCurrentWordIndex + i) < words.length; i++) {
-          if (spokenWord === normalizeWord(words[tempCurrentWordIndex + i])) {
-            // Mark skipped words as incorrect
-            for (let j = 0; j < i; j++) {
-              if (newStates[tempCurrentWordIndex + j] !== 'incorrect') {
-                newStates[tempCurrentWordIndex + j] = 'incorrect';
-                madeChange = true;
-              }
-            }
-             const mistake = `You skipped from '${words[tempCurrentWordIndex]}' to '${words[tempCurrentWordIndex + i]}'.`;
-             setLastError(mistake);
-            tempCurrentWordIndex += i; // Move to the matched word
-            // Now process the current match
+  
+    const targetWord = normalizeWord(words[tempCurrentWordIndex]);
+  
+    // Find the last spoken word
+    const lastSpokenWord = spokenWords.length > 0 ? spokenWords[spokenWords.length - 1] : '';
+  
+    // Check if the target word exists in the recent spoken words
+    if (spokenWords.includes(targetWord)) {
+        if(newStates[tempCurrentWordIndex] !== 'correct') {
             newStates[tempCurrentWordIndex] = 'correct';
             madeChange = true;
-            tempCurrentWordIndex++;
-            foundMatch = true;
-            break;
-          }
         }
-
-        if (!foundMatch) {
+        tempCurrentWordIndex++;
+        setLastError(null); // Clear last error on correct word
+    } else {
+        if(lastSpokenWord) { // Only mark as incorrect if there's speech
             if (newStates[tempCurrentWordIndex] !== 'incorrect') {
                 newStates[tempCurrentWordIndex] = 'incorrect';
-                const mistake = `You said '${spokenWord}', but the word was '${words[tempCurrentWordIndex]}'.`;
-                setLastError(mistake);
                 madeChange = true;
             }
-            // Move to the next word to allow continuous reading
-            tempCurrentWordIndex++;
+            const mistake = `I'm waiting for you to say '${words[tempCurrentWordIndex]}'. You said '${lastSpokenWord}'. Try again.`;
+            setLastError(mistake);
         }
-      }
-    });
+    }
   
     if (madeChange) {
       setWordStates(newStates);
@@ -128,6 +104,7 @@ export function ReadView() {
     recognition.lang = 'en-US';
 
     let finalTranscript = '';
+    let fullTranscript = '';
 
     recognition.onresult = (event: any) => {
        if (finalTranscriptTimeoutRef.current) {
@@ -142,14 +119,19 @@ export function ReadView() {
           interimTranscript += event.results[i][0].transcript;
         }
       }
-
-      processTranscript(finalTranscript + interimTranscript);
+      
+      fullTranscript = finalTranscript + interimTranscript;
+      processTranscript(fullTranscript);
       
       finalTranscriptTimeoutRef.current = setTimeout(() => {
         if(interimTranscript){
             finalTranscript += interimTranscript + ' ';
-            processTranscript(finalTranscript);
+            // Don't call processTranscript here again to avoid double processing.
+            // Let the continuous recognition handle the next words.
         }
+        // When user pauses, we clear the transcript to start fresh for the next attempt
+        finalTranscript = ''; 
+        fullTranscript = '';
       }, 3000);
     };
 
@@ -288,5 +270,3 @@ export function ReadView() {
     </Card>
   );
 }
-
-    
