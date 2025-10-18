@@ -1,25 +1,91 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
-import Image from 'next/image';
 import { Textarea } from '@/components/ui/textarea';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
-import { Camera, RefreshCcw, Zap } from 'lucide-react';
-import { placeholderImages } from '@/lib/placeholder-images';
-
-const sampleText = "The quick brown fox jumps over the lazy dog. This is a sample text to practice your reading. You can replace it with any text you want to read. The app will listen to your voice and highlight the words as you read them correctly. If you make a mistake, the word will be highlighted in a different color, and you will get audio feedback to help you improve.";
+import { Camera, ScanText, Loader, AlertCircle } from 'lucide-react';
+import { useToast } from '@/hooks/use-toast';
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import { recognizeText } from '@/ai/flows/recognize-text-flow';
 
 export function ScanView() {
-  const [text, setText] = useState(sampleText);
+  const [text, setText] = useState('');
+  const [isScanning, setIsScanning] = useState(false);
+  const [hasCameraPermission, setHasCameraPermission] = useState<boolean | null>(null);
+  
   const router = useRouter();
+  const { toast } = useToast();
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+
+  useEffect(() => {
+    const getCameraPermission = async () => {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
+        streamRef.current = stream;
+        if (videoRef.current) {
+          videoRef.current.srcObject = stream;
+        }
+        setHasCameraPermission(true);
+      } catch (error) {
+        console.error('Error accessing camera:', error);
+        setHasCameraPermission(false);
+        toast({
+          variant: 'destructive',
+          title: 'Camera Access Denied',
+          description: 'Please enable camera permissions in your browser settings to use this feature.',
+        });
+      }
+    };
+
+    getCameraPermission();
+
+    return () => {
+      if (streamRef.current) {
+        streamRef.current.getTracks().forEach(track => track.stop());
+      }
+    };
+  }, [toast]);
+  
 
   const handleStartReading = () => {
     if (text.trim()) {
       router.push(`/read?text=${encodeURIComponent(text)}`);
     }
   };
+
+  const handleScanText = async () => {
+    if (!videoRef.current) return;
+    setIsScanning(true);
+    
+    const canvas = document.createElement('canvas');
+    canvas.width = videoRef.current.videoWidth;
+    canvas.height = videoRef.current.videoHeight;
+    const context = canvas.getContext('2d');
+    if (context) {
+      context.drawImage(videoRef.current, 0, 0, canvas.width, canvas.height);
+      const dataUri = canvas.toDataURL('image/jpeg');
+      
+      try {
+        const result = await recognizeText({ photoDataUri: dataUri });
+        setText(result.text);
+        toast({
+          title: "Text Recognized",
+          description: "The text from the camera has been extracted.",
+        })
+      } catch (error) {
+        console.error("Text recognition error", error);
+        toast({
+          variant: 'destructive',
+          title: "Scan Failed",
+          description: "Could not recognize text from the image. Please try again.",
+        })
+      }
+    }
+    setIsScanning(false);
+  }
 
   return (
     <Card className="w-full max-w-2xl shadow-lg">
@@ -31,27 +97,40 @@ export function ScanView() {
       </CardHeader>
       <CardContent className="space-y-4">
         <div className="relative w-full aspect-[4/3] bg-muted rounded-lg overflow-hidden border">
-          <Image
-            src={placeholderImages.cameraView.imageUrl}
-            alt={placeholderImages.cameraView.description}
-            fill
-            className="object-cover"
-            data-ai-hint={placeholderImages.cameraView.imageHint}
-          />
-          <div className="absolute inset-0 bg-black/30 flex items-center justify-center">
-            <p className="text-white text-lg font-semibold">Camera view is simulated</p>
-          </div>
-          <div className="absolute top-4 right-4 flex flex-col gap-4">
-            <Button variant="ghost" size="icon" className="text-white bg-black/30 hover:bg-white/20">
-              <RefreshCcw className="w-5 h-5" />
-              <span className="sr-only">Switch Camera</span>
-            </Button>
-            <Button variant="ghost" size="icon" className="text-white bg-black/30 hover:bg-white/20">
-              <Zap className="w-5 h-5" />
-              <span className="sr-only">Toggle Flash</span>
-            </Button>
-          </div>
+          {hasCameraPermission === true && (
+            <video ref={videoRef} className="w-full h-full object-cover" autoPlay muted playsInline />
+          )}
+          {hasCameraPermission === false && (
+            <div className="w-full h-full flex flex-col items-center justify-center p-4">
+               <Alert variant="destructive">
+                <AlertCircle className="h-4 w-4" />
+                <AlertTitle>Camera Access Required</AlertTitle>
+                <AlertDescription>
+                  Please allow camera access in your browser settings to use this feature.
+                </AlertDescription>
+              </Alert>
+            </div>
+          )}
+           {hasCameraPermission === null && (
+            <div className="w-full h-full flex items-center justify-center">
+              <Loader className="w-8 h-8 animate-spin" />
+              <p className="ml-2">Requesting camera access...</p>
+            </div>
+           )}
         </div>
+
+        <Button onClick={handleScanText} disabled={isScanning || !hasCameraPermission} className="w-full">
+          {isScanning ? (
+            <>
+              <Loader className="mr-2 h-5 w-5 animate-spin" /> Scanning...
+            </>
+          ) : (
+            <>
+              <ScanText className="mr-2 h-5 w-5" /> Scan Text
+            </>
+          )}
+        </Button>
+
         <Textarea
           value={text}
           onChange={(e) => setText(e.target.value)}
