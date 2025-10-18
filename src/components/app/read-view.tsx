@@ -211,24 +211,31 @@ export function ReadView() {
 
   useEffect(() => {
     if (currentWordIndex > 0 && currentWordIndex === words.length) {
-      masterListeningSwitch.current = false;
-      setRecognitionStatus('complete');
-      setLastError("Excellent! You have completed the text. Well done.");
+      const allCorrect = wordStates.every(s => s === 'correct');
+      if (allCorrect) {
+        masterListeningSwitch.current = false;
+        setRecognitionStatus('complete');
+        setLastError("Excellent! You have completed the text. Well done.");
+      }
     }
-  }, [currentWordIndex, words.length]);
+  }, [currentWordIndex, words.length, wordStates]);
 
   const toggleListening = () => {
-    if (recognitionStatus === 'complete' || (currentWordIndex >= words.length && words.length > 0)) {
+    const hasIncorrect = wordStates.some(s => s === 'incorrect');
+
+    if (recognitionStatus === 'complete' || hasIncorrect) {
       const firstIncorrectIndex = wordStates.findIndex(s => s === 'incorrect');
 
       if (firstIncorrectIndex !== -1) {
         setCurrentWordIndex(firstIncorrectIndex);
         const newWordStates = [...wordStates];
+        // Only reset words from the first incorrect one onwards
         for (let i = firstIncorrectIndex; i < newWordStates.length; i++) {
           newWordStates[i] = 'pending';
         }
         setWordStates(newWordStates);
       } else {
+        // This case handles a full, correct completion, so we can reset all.
         setCurrentWordIndex(0);
         setWordStates(Array(words.length).fill('pending'));
       }
@@ -239,7 +246,7 @@ export function ReadView() {
     } else {
       masterListeningSwitch.current = !masterListeningSwitch.current;
     }
-    // Force a re-render to update button text/state
+    
     setRecognitionStatus(masterListeningSwitch.current ? 'listening' : 'idle');
     
     // Manually trigger effect
@@ -282,6 +289,8 @@ export function ReadView() {
     return <div className="flex items-center text-gray-500"><MicOff className="mr-2 h-4 w-4" />Not Listening</div>;
   };
 
+  const isCompleteWithErrors = wordStates.some(s => s === 'incorrect') && currentWordIndex === words.length;
+
   return (
     <Card className="w-full max-w-4xl shadow-lg">
       <CardHeader>
@@ -297,7 +306,7 @@ export function ReadView() {
             <Word
               key={index}
               word={word}
-              state={index < currentWordIndex ? wordStates[index] : (index === currentWordIndex ? (masterListeningSwitch.current ? 'current' : 'pending') : 'pending')}
+              state={wordStates[index] === 'correct' ? 'correct' : wordStates[index] === 'incorrect' ? 'incorrect' : index === currentWordIndex ? (masterListeningSwitch.current ? 'current' : 'pending') : 'pending'}
             />
           ))}
         </div>
@@ -343,7 +352,7 @@ export function ReadView() {
             </>
           ) : (
             <>
-              <Mic className="mr-2 h-5 w-5" /> {recognitionStatus === 'complete' || wordStates.some(s => s === 'incorrect') ? 'Try Again' : 'Start Reading'}
+              <Mic className="mr-2 h-5 w-5" /> {recognitionStatus === 'complete' || wordStates.some(s => s === 'incorrect') || isCompleteWithErrors ? 'Try Again' : 'Start Reading'}
             </>
           )}
         </Button>
