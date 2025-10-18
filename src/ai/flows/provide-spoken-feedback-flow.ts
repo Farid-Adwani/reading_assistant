@@ -11,10 +11,13 @@
 
 import {ai} from '@/ai/genkit';
 import {z} from 'genkit';
+import wav from 'wav';
 
 const ProvideSpokenFeedbackInputSchema = z.object({
   accuracy: z.number().describe('The accuracy of the user reading between 0 and 1. 1 is perfect accuracy'),
   mistake: z.string().optional().describe('The mistake the user made, if any.'),
+  expectedWord: z.string().optional().describe('The word the user was supposed to say.'),
+  actualWord: z.string().optional().describe('The word the user actually said.'),
 });
 
 export type ProvideSpokenFeedbackInput = z.infer<typeof ProvideSpokenFeedbackInputSchema>;
@@ -32,17 +35,16 @@ export async function provideSpokenFeedback(input: ProvideSpokenFeedbackInput): 
 const prompt = ai.definePrompt({
   name: 'provideSpokenFeedbackPrompt',
   input: {schema: ProvideSpokenFeedbackInputSchema},
-  output: {schema: ProvideSpokenFeedbackOutputSchema},
   prompt: `You are a helpful reading tutor providing feedback to a student.
 
-  Here's the student's performance:
-  - Accuracy: {{accuracy}}
-  {{#if mistake}}
-  - Mistake: {{mistake}}
-  {{/if}}
+  Generate encouraging and helpful spoken feedback based on the student's performance.
 
-  Generate encouraging and helpful spoken feedback based on the student's performance. If there was a mistake, clearly and kindly explain the mistake.  If the accuracy is high (above 0.8), give praise and encouragement. The response must be concise and suitable for converting to speech.
-  Response:
+  {{#if mistake}}
+    The user made a mistake. They were supposed to say "{{expectedWord}}" but they said "{{actualWord}}".
+    Keep the feedback concise. For example: "You said '{{actualWord}}'. The word is '{{expectedWord}}'. Try again."
+  {{else}}
+    The user is reading well. Provide some brief encouragement.
+  {{/if}}
   `,
 });
 
@@ -55,8 +57,56 @@ const provideSpokenFeedbackFlow = ai.defineFlow(
   async input => {
     const {text} = await prompt(input);
 
-    return { media: text };
+    const {media} = await ai.generate({
+        model: 'googleai/gemini-2.5-flash-preview-tts',
+        config: {
+          responseModalities: ['AUDIO'],
+          speechConfig: {
+            voiceConfig: {
+              prebuiltVoiceConfig: {voiceName: 'Algenib'},
+            },
+          },
+        },
+        prompt: text,
+      });
+
+      if (!media) {
+        throw new Error('No audio media returned from TTS model.');
+      }
+
+      const audioBuffer = Buffer.from(
+        media.url.substring(media.url.indexOf(',') + 1),
+        'base64'
+      );
+      
+      const wavData = await toWav(audioBuffer);
+      return {media: 'data:audio/wav;base64,' + wavData};
   }
 );
 
-    
+async function toWav(
+    pcmData: Buffer,
+    channels = 1,
+    rate = 24000,
+    sampleWidth = 2
+  ): Promise<string> {
+    return new Promise((resolve, reject) => {
+      const writer = new wav.Writer({
+        channels,
+        sampleRate: rate,
+        bitDepth: sampleWidth * 8,
+      });
+  
+      let bufs = [] as any[];
+      writer.on('error', reject);
+      writer.on('data', function (d) {
+        bufs.push(d);
+      });
+      writer.on('end', function () {
+        resolve(Buffer.concat(bufs).toString('base64'));
+      });
+  
+      writer.write(pcmData);
+      writer.end();
+    });
+  }
