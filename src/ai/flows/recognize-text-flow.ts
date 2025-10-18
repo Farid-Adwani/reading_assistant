@@ -28,7 +28,7 @@ const recognizeTextFlow = ai.defineFlow(
     const {text} = await ai.generate({
         model: 'gemini-1.5-flash',
         prompt: [
-            {text: "Extract the text from the following image. Respond with only the text content."},
+            {text: "You are an OCR engine. Extract the text from the following image. Respond with only the text content, without any additional formatting or commentary."},
             {media: {url: input.photoDataUri}}
         ],
         temperature: 0,
