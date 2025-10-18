@@ -2,15 +2,12 @@
 
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { provideSpokenFeedback } from '@/ai/flows/provide-spoken-feedback-flow';
 import { Word } from './word';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardFooter, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
-import { Mic, MicOff, BookCopy, Loader2 } from 'lucide-react';
+import { Mic, MicOff } from 'lucide-react';
 import { Slider } from '@/components/ui/slider';
 import { Label } from '@/components/ui/label';
-import { FeedbackTool } from './feedback-tool';
-import { Dialog, DialogTrigger } from '@/components/ui/dialog';
 import { useToast } from '@/hooks/use-toast';
 
 interface IWindow extends Window {
@@ -38,30 +35,13 @@ export function ReadView() {
   const [fontSize, setFontSize] = useState(24);
   
   const recognitionRef = useRef<any>(null);
-  const audioRef = useRef<HTMLAudioElement | null>(null);
-  const feedbackTimeoutRef = useRef<NodeJS.Timeout | null>(null);
 
-  const playFeedback = useCallback(async (accuracy: number, mistake?: string) => {
-    if (feedbackTimeoutRef.current) clearTimeout(feedbackTimeoutRef.current);
-    feedbackTimeoutRef.current = setTimeout(async () => {
-      try {
-        const { media } = await provideSpokenFeedback({ accuracy, mistake });
-        if (media) {
-          if (!audioRef.current) {
-            audioRef.current = new Audio();
-          }
-          audioRef.current.src = media;
-          audioRef.current.play();
-        }
-      } catch (error) {
-        console.error('Failed to get audio feedback:', error);
-        toast({
-          variant: "destructive",
-          title: "Audio Feedback Error",
-          description: "Could not generate audio feedback.",
-        });
-      }
-    }, 500); // Debounce feedback
+  const showFeedback = useCallback((message: string, isError = false) => {
+    toast({
+        variant: isError ? "destructive" : "default",
+        title: isError ? "Incorrect" : "Good job!",
+        description: message,
+    });
   }, [toast]);
   
   const processTranscript = useCallback((transcript: string) => {
@@ -79,7 +59,7 @@ export function ReadView() {
       setCurrentWordIndex(prev => prev + 1);
       
       if ((currentWordIndex + 1) % 5 === 0 && currentWordIndex < words.length -1) {
-        playFeedback(1); // Encouragement
+        showFeedback("Keep going, you're doing great!");
       }
     } else if (spokenWord && targetWord) {
       setWordStates(prev => {
@@ -87,7 +67,7 @@ export function ReadView() {
         newStates[currentWordIndex] = 'incorrect';
         return newStates;
       });
-      playFeedback(0, `You said '${spokenWord}', but the word is '${words[currentWordIndex]}'. Try again.`);
+      showFeedback(`You said '${spokenWord}', but the word is '${words[currentWordIndex]}'. Try again.`, true);
       
       // Revert to pending for next attempt
       setTimeout(() => {
@@ -100,7 +80,7 @@ export function ReadView() {
         });
       }, 1500);
     }
-  }, [currentWordIndex, words, playFeedback]);
+  }, [currentWordIndex, words, showFeedback]);
 
   useEffect(() => {
     const SpeechRecognition = getSpeechRecognition();
@@ -116,7 +96,7 @@ export function ReadView() {
     recognitionRef.current = new SpeechRecognition();
     const recognition = recognitionRef.current;
     recognition.continuous = true;
-    recognition.interimResults = false; // We only care about final results for word-by-word
+    recognition.interimResults = false; 
     recognition.lang = 'en-US';
 
     recognition.onresult = (event: any) => {
@@ -127,7 +107,6 @@ export function ReadView() {
 
     recognition.onerror = (event: any) => {
       if (event.error !== 'no-speech') {
-        console.error('Speech recognition error:', event.error);
         toast({
           variant: "destructive",
           title: "Speech Recognition Error",
@@ -140,9 +119,6 @@ export function ReadView() {
     return () => {
       if (recognitionRef.current) {
         recognitionRef.current.stop();
-      }
-      if (feedbackTimeoutRef.current) {
-        clearTimeout(feedbackTimeoutRef.current);
       }
     };
   }, [processTranscript, toast]);
@@ -158,9 +134,9 @@ export function ReadView() {
   useEffect(() => {
     if (currentWordIndex > 0 && currentWordIndex === words.length) {
       setIsListening(false);
-      playFeedback(1, "Excellent! You have completed the text. Well done.");
+      showFeedback("Excellent! You have completed the text. Well done.");
     }
-  }, [currentWordIndex, words.length, playFeedback]);
+  }, [currentWordIndex, words.length, showFeedback]);
 
   const toggleListening = () => {
     if (currentWordIndex >= words.length && words.length > 0) { // Reset if finished
@@ -217,16 +193,7 @@ export function ReadView() {
             />
         </div>
       </CardContent>
-      <CardFooter className="flex flex-col sm:flex-row justify-between items-center gap-4">
-        <Dialog>
-          <DialogTrigger asChild>
-            <Button variant="outline">
-              <BookCopy className="mr-2 h-4 w-4" />
-              AI Pronunciation Coach
-            </Button>
-          </DialogTrigger>
-          <FeedbackTool />
-        </Dialog>
+      <CardFooter className="flex flex-col sm:flex-row justify-end items-center gap-4">
         <Button onClick={toggleListening} size="lg" className="w-full sm:w-auto">
           {isListening ? (
             <>
@@ -239,7 +206,6 @@ export function ReadView() {
           )}
         </Button>
       </CardFooter>
-      <audio ref={audioRef} />
     </Card>
   );
 }
