@@ -8,12 +8,13 @@ import { Card, CardContent, CardFooter, CardHeader, CardTitle } from '@/componen
 import { Camera, ScanText, Loader, AlertCircle } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
-import { recognizeText } from '@/ai/flows/recognize-text-flow';
+import Tesseract from 'tesseract.js';
 
 export function ScanView() {
   const [text, setText] = useState('');
   const [isScanning, setIsScanning] = useState(false);
   const [hasCameraPermission, setHasCameraPermission] = useState<boolean | null>(null);
+  const [scanProgress, setScanProgress] = useState(0);
   
   const router = useRouter();
   const { toast } = useToast();
@@ -59,6 +60,7 @@ export function ScanView() {
   const handleScanText = async () => {
     if (!videoRef.current) return;
     setIsScanning(true);
+    setScanProgress(0);
     
     const canvas = document.createElement('canvas');
     canvas.width = videoRef.current.videoWidth;
@@ -69,8 +71,18 @@ export function ScanView() {
       const dataUri = canvas.toDataURL('image/jpeg');
       
       try {
-        const result = await recognizeText({ photoDataUri: dataUri });
-        setText(result.text);
+        const { data: { text: recognizedText } } = await Tesseract.recognize(
+          dataUri,
+          'eng',
+          {
+            logger: m => {
+              if (m.status === 'recognizing text') {
+                setScanProgress(Math.round(m.progress * 100));
+              }
+            }
+          }
+        );
+        setText(recognizedText);
         toast({
           title: "Text Recognized",
           description: "The text from the camera has been extracted.",
@@ -85,6 +97,7 @@ export function ScanView() {
       }
     }
     setIsScanning(false);
+    setScanProgress(0);
   }
 
   return (
@@ -98,6 +111,13 @@ export function ScanView() {
       <CardContent className="space-y-4">
         <div className="relative w-full aspect-[4/3] bg-muted rounded-lg overflow-hidden border">
           <video ref={videoRef} className="w-full h-full object-cover" autoPlay muted playsInline />
+          {isScanning && (
+            <div className="absolute inset-0 w-full h-full flex flex-col items-center justify-center bg-black/50">
+              <Loader className="w-12 h-12 animate-spin text-white" />
+              <p className="text-white mt-4 text-lg font-semibold">Scanning...</p>
+              <p className="text-white/80">{scanProgress > 0 ? `${scanProgress}%` : ''}</p>
+            </div>
+          )}
           {hasCameraPermission === false && (
             <div className="absolute inset-0 w-full h-full flex flex-col items-center justify-center p-4 bg-background">
                <Alert variant="destructive">
