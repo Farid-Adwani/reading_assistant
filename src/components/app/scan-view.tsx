@@ -8,13 +8,12 @@ import { Card, CardContent, CardFooter, CardHeader, CardTitle } from '@/componen
 import { Camera, ScanText, Loader, AlertCircle } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
-import Tesseract from 'tesseract.js';
+import { recognizeText } from '@/ai/flows/recognize-text-flow';
 
 export function ScanView() {
   const [text, setText] = useState('');
   const [isScanning, setIsScanning] = useState(false);
   const [hasCameraPermission, setHasCameraPermission] = useState<boolean | null>(null);
-  const [scanProgress, setScanProgress] = useState(0);
   
   const router = useRouter();
   const { toast } = useToast();
@@ -64,7 +63,6 @@ export function ScanView() {
   const handleScanText = async () => {
     if (!videoRef.current) return;
     setIsScanning(true);
-    setScanProgress(0);
     
     const canvas = document.createElement('canvas');
     canvas.width = videoRef.current.videoWidth;
@@ -75,18 +73,8 @@ export function ScanView() {
       const dataUri = canvas.toDataURL('image/jpeg');
       
       try {
-        const { data: { text: recognizedText } } = await Tesseract.recognize(
-          dataUri,
-          'eng',
-          {
-            logger: m => {
-              if (m.status === 'recognizing text') {
-                setScanProgress(Math.round(m.progress * 100));
-              }
-            }
-          }
-        );
-        setText(recognizedText);
+        const result = await recognizeText({ photoDataUri: dataUri });
+        setText(result.text);
         toast({
           title: "Text Recognized",
           description: "The text from the camera has been extracted.",
@@ -101,7 +89,6 @@ export function ScanView() {
       }
     }
     setIsScanning(false);
-    setScanProgress(0);
   }
 
   return (
@@ -119,7 +106,6 @@ export function ScanView() {
             <div className="absolute inset-0 w-full h-full flex flex-col items-center justify-center bg-black/50">
               <Loader className="w-12 h-12 animate-spin text-white" />
               <p className="text-white mt-4 text-lg font-semibold">Scanning...</p>
-              <p className="text-white/80">{scanProgress > 0 ? `${scanProgress}%` : ''}</p>
             </div>
           )}
           {hasCameraPermission === false && (
