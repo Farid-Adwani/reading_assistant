@@ -126,8 +126,8 @@ export function ReadView() {
     };
 
     recognition.onerror = (event: any) => {
-      console.error('Speech recognition error:', event.error);
       if (event.error !== 'no-speech') {
+        console.error('Speech recognition error:', event.error);
         toast({
           variant: "destructive",
           title: "Speech Recognition Error",
