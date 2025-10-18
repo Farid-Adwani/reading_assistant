@@ -25,10 +25,10 @@ export function ScanView() {
       try {
         const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
         streamRef.current = stream;
+        setHasCameraPermission(true);
         if (videoRef.current) {
           videoRef.current.srcObject = stream;
         }
-        setHasCameraPermission(true);
       } catch (error) {
         console.error('Error accessing camera:', error);
         setHasCameraPermission(false);
@@ -97,11 +97,9 @@ export function ScanView() {
       </CardHeader>
       <CardContent className="space-y-4">
         <div className="relative w-full aspect-[4/3] bg-muted rounded-lg overflow-hidden border">
-          {hasCameraPermission === true && (
-            <video ref={videoRef} className="w-full h-full object-cover" autoPlay muted playsInline />
-          )}
+          <video ref={videoRef} className="w-full h-full object-cover" autoPlay muted playsInline />
           {hasCameraPermission === false && (
-            <div className="w-full h-full flex flex-col items-center justify-center p-4">
+            <div className="absolute inset-0 w-full h-full flex flex-col items-center justify-center p-4 bg-background">
                <Alert variant="destructive">
                 <AlertCircle className="h-4 w-4" />
                 <AlertTitle>Camera Access Required</AlertTitle>
@@ -112,7 +110,7 @@ export function ScanView() {
             </div>
           )}
            {hasCameraPermission === null && (
-            <div className="w-full h-full flex items-center justify-center">
+            <div className="absolute inset-0 w-full h-full flex items-center justify-center bg-background">
               <Loader className="w-8 h-8 animate-spin" />
               <p className="ml-2">Requesting camera access...</p>
             </div>
