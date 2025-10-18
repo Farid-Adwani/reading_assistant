@@ -66,6 +66,9 @@ export function ReadView() {
             recognitionRef.current.stop();
         }
         
+        // Cancel any ongoing or queued speech
+        window.speechSynthesis.cancel();
+        
         const utterance = new SpeechSynthesisUtterance(text);
         utterance.onend = () => {
             isSpeakingRef.current = false;
@@ -74,6 +77,7 @@ export function ReadView() {
         utterance.onerror = (e) => {
             console.error("Speech synthesis error", e);
             isSpeakingRef.current = false;
+            // Still call the callback to not block the flow
             onEndCallback();
         };
         window.speechSynthesis.speak(utterance);
