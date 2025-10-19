@@ -61,7 +61,14 @@ export async function recognizeText(
     return {text: fullText};
   } catch (err: any) {
     console.error('AWS Textract API Error:', err);
-    // Forward a user-friendly error message
+    
+    // Provide a more helpful error message for common issues
+    if (err.message && err.message.includes('getaddrinfo ENOTFOUND')) {
+        return {
+            error: `Could not connect to AWS Textract. This often means the service is not available in your configured region ('${process.env.AWS_REGION}'). Please try a different region, such as 'us-east-1'.`
+        }
+    }
+
     return {
       error:
         `Failed to call AWS Textract: ${err.message}` ||
