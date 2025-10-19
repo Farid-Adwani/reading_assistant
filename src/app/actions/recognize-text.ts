@@ -13,9 +13,10 @@ export async function recognizeText(
     !process.env.AWS_SECRET_ACCESS_KEY ||
     !process.env.AWS_REGION
   ) {
-    const errorMsg = 'AWS credentials or region are not configured in the environment variables.';
+    const errorMsg =
+      'AWS credentials or region are not configured. Please add AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, and AWS_REGION to your .env file.';
     console.error(errorMsg);
-    return { error: errorMsg };
+    return {error: errorMsg};
   }
 
   try {
