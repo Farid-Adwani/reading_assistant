@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import { Textarea } from '@/components/ui/textarea';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
-import { Camera, ScanText, Loader, AlertCircle, Upload } from 'lucide-react';
+import { Camera, ScanText, Loader, AlertCircle, Upload, FileImage } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
@@ -128,7 +128,7 @@ export function ScanView() {
       reader.onload = (e) => {
         const result = e.target?.result as string;
         setUploadedImage(result);
-        processImage(result);
+        setText(''); // Clear previous text when a new image is uploaded
       };
       reader.readAsDataURL(file);
     }
@@ -137,6 +137,12 @@ export function ScanView() {
   const handleUploadClick = () => {
     fileInputRef.current?.click();
   };
+
+  const handleScanUploadedImage = () => {
+    if (uploadedImage) {
+      processImage(uploadedImage);
+    }
+  }
 
   return (
     <Card className="w-full max-w-2xl shadow-lg">
@@ -196,7 +202,10 @@ export function ScanView() {
                 {uploadedImage ? (
                     <Image src={uploadedImage} alt="Uploaded for OCR" layout="fill" objectFit="contain" />
                 ) : (
-                    <p className="text-muted-foreground">Image preview will appear here</p>
+                    <div className="text-center text-muted-foreground">
+                        <FileImage className="mx-auto h-12 w-12" />
+                        <p>Image preview will appear here</p>
+                    </div>
                 )}
                 {isScanning && (
                     <div className="absolute inset-0 w-full h-full flex flex-col items-center justify-center bg-black/50">
@@ -206,9 +215,22 @@ export function ScanView() {
                 )}
             </div>
             <input type="file" ref={fileInputRef} onChange={handleFileChange} accept="image/*" className="hidden" />
-            <Button onClick={handleUploadClick} disabled={isScanning} className="w-full mt-4">
-                <Upload className="mr-2 h-5 w-5" /> Upload & Scan Image
-            </Button>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-4">
+                <Button onClick={handleUploadClick} disabled={isScanning} variant="outline">
+                    <Upload className="mr-2 h-5 w-5" /> Choose Image
+                </Button>
+                <Button onClick={handleScanUploadedImage} disabled={isScanning || !uploadedImage}>
+                    {isScanning ? (
+                        <>
+                         <Loader className="mr-2 h-5 w-5 animate-spin" /> Scanning...
+                        </>
+                    ) : (
+                        <>
+                        <ScanText className="mr-2 h-5 w-5" /> Scan Uploaded Image
+                        </>
+                    )}
+                </Button>
+            </div>
           </TabsContent>
         </Tabs>
 
