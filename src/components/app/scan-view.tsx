@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useRef, useEffect } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Textarea } from '@/components/ui/textarea';
 import { Button } from '@/components/ui/button';
@@ -20,7 +21,6 @@ export function ScanView() {
   const [activeTab, setActiveTab] = useState('camera');
   const [uploadedImage, setUploadedImage] = useState<string | null>(null);
 
-  const router = useRouter();
   const { toast } = useToast();
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -98,12 +98,6 @@ export function ScanView() {
         });
     } finally {
         setIsScanning(false);
-    }
-  };
-
-  const handleStartReading = () => {
-    if (text.trim()) {
-      router.push(`/read?text=${encodeURIComponent(text)}`);
     }
   };
 
@@ -243,9 +237,11 @@ export function ScanView() {
         />
       </CardContent>
       <CardFooter>
-        <Button onClick={handleStartReading} disabled={!text.trim()} className="w-full" size="lg">
-          Start Reading
-        </Button>
+        <Link href={`/read?text=${encodeURIComponent(text)}`} passHref className={!text.trim() ? "pointer-events-none w-full" : "w-full"}>
+          <Button disabled={!text.trim()} className="w-full" size="lg" asChild>
+            <span className="w-full">Start Reading</span>
+          </Button>
+        </Link>
       </CardFooter>
     </Card>
   );
