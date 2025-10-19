@@ -236,7 +236,7 @@ export function ScanView() {
         />
       </CardContent>
       <CardFooter>
-        <Link href={`/read?text=${encodeURIComponent(text)}`} passHref className="w-full" asChild>
+        <Link href={`/read?text=${encodeURIComponent(text)}`} className="w-full">
           <Button disabled={!text.trim()} className="w-full" size="lg">
             Start Reading
           </Button>
