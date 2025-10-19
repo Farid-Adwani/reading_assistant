@@ -2,7 +2,6 @@
 
 import { useState, useRef, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
-import { createWorker } from 'tesseract.js';
 import { Textarea } from '@/components/ui/textarea';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
@@ -11,6 +10,8 @@ import { useToast } from '@/hooks/use-toast';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import Image from 'next/image';
+import { recognizeText } from '@/app/actions/recognize-text';
+
 
 export function ScanView() {
   const [text, setText] = useState('');
@@ -70,7 +71,7 @@ export function ScanView() {
     };
   }, [activeTab]);
 
-  const recognizeText = async (imageSource: string | HTMLCanvasElement) => {
+  const processImage = async (imageSource: string) => {
     setIsScanning(true);
     setText('');
     toast({
@@ -78,23 +79,24 @@ export function ScanView() {
         description: "This may take a moment depending on the image.",
     });
 
-    const worker = await createWorker('eng');
     try {
-        const { data: { text: recognizedText } } = await worker.recognize(imageSource);
-        setText(recognizedText);
+        const result = await recognizeText(imageSource);
+        if (result.error) {
+          throw new Error(result.error);
+        }
+        setText(result.text || '');
         toast({
             title: "Text Recognized",
             description: "The text from the image has been extracted.",
         });
-    } catch (error) {
-        console.error("Tesseract Error:", error);
+    } catch (error: any) {
+        console.error("OCR Error:", error);
         toast({
             variant: 'destructive',
             title: "Scan Failed",
-            description: "Could not recognize text from the image. Please try again with a clearer image.",
+            description: error.message || "Could not recognize text from the image. Please try again with a clearer image.",
         });
     } finally {
-        await worker.terminate();
         setIsScanning(false);
     }
   };
@@ -114,7 +116,8 @@ export function ScanView() {
     const context = canvas.getContext('2d');
     if (context) {
       context.drawImage(videoRef.current, 0, 0, canvas.width, canvas.height);
-      recognizeText(canvas);
+      const dataUrl = canvas.toDataURL('image/jpeg');
+      processImage(dataUrl);
     }
   }
 
@@ -125,7 +128,7 @@ export function ScanView() {
       reader.onload = (e) => {
         const result = e.target?.result as string;
         setUploadedImage(result);
-        recognizeText(result);
+        processImage(result);
       };
       reader.readAsDataURL(file);
     }
