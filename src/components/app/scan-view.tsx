@@ -16,6 +16,7 @@ export function ScanView() {
   const [text, setText] = useState('');
   const [isScanning, setIsScanning] = useState(false);
   const [hasCameraPermission, setHasCameraPermission] = useState<boolean | null>(null);
+  const [activeTab, setActiveTab] = useState('camera');
   const [uploadedImage, setUploadedImage] = useState<string | null>(null);
 
   const router = useRouter();
@@ -24,35 +25,50 @@ export function ScanView() {
   const streamRef = useRef<MediaStream | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  useEffect(() => {
-    const getCameraPermission = async () => {
-      try {
-        const stream = await navigator.mediaDevices.getUserMedia({ 
-          video: { 
-            facingMode: "environment",
-            width: { ideal: 1920 },
-            height: { ideal: 1080 }
-          } 
-        });
-        streamRef.current = stream;
-        setHasCameraPermission(true);
-        if (videoRef.current) {
-          videoRef.current.srcObject = stream;
-        }
-      } catch (error) {
-        console.error('Error accessing camera:', error);
-        setHasCameraPermission(false);
+  const stopCamera = () => {
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach(track => track.stop());
+      streamRef.current = null;
+      if (videoRef.current) {
+        videoRef.current.srcObject = null;
       }
-    };
+    }
+  };
 
-    getCameraPermission();
+  const startCamera = async () => {
+    try {
+      if (streamRef.current) {
+        stopCamera();
+      }
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: {
+          facingMode: "environment",
+          width: { ideal: 1920 },
+          height: { ideal: 1080 }
+        }
+      });
+      streamRef.current = stream;
+      setHasCameraPermission(true);
+      if (videoRef.current) {
+        videoRef.current.srcObject = stream;
+      }
+    } catch (error) {
+      console.error('Error accessing camera:', error);
+      setHasCameraPermission(false);
+    }
+  };
+
+  useEffect(() => {
+    if (activeTab === 'camera') {
+      startCamera();
+    } else {
+      stopCamera();
+    }
 
     return () => {
-      if (streamRef.current) {
-        streamRef.current.getTracks().forEach(track => track.stop());
-      }
+      stopCamera();
     };
-  }, []);
+  }, [activeTab]);
 
   const recognizeText = async (imageSource: string | HTMLCanvasElement) => {
     setIsScanning(true);
@@ -81,8 +97,7 @@ export function ScanView() {
         await worker.terminate();
         setIsScanning(false);
     }
-};
-
+  };
 
   const handleStartReading = () => {
     if (text.trim()) {
@@ -129,7 +144,7 @@ export function ScanView() {
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-4">
-        <Tabs defaultValue="camera" className="w-full">
+        <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
           <TabsList className="grid w-full grid-cols-2">
             <TabsTrigger value="camera"><Camera className="mr-2"/> From Camera</TabsTrigger>
             <TabsTrigger value="upload"><Upload className="mr-2"/> From File</TabsTrigger>
@@ -149,7 +164,7 @@ export function ScanView() {
                     <AlertCircle className="h-4 w-4" />
                     <AlertTitle>Camera Access Required</AlertTitle>
                     <AlertDescription>
-                      Please allow camera access in your browser settings to use this feature.
+                      Please allow camera access in your browser settings to use this feature. You may need to refresh the page after granting permission.
                     </AlertDescription>
                   </Alert>
                 </div>
@@ -180,10 +195,10 @@ export function ScanView() {
                 ) : (
                     <p className="text-muted-foreground">Image preview will appear here</p>
                 )}
-                {isScanning && !videoRef.current && (
+                {isScanning && (
                     <div className="absolute inset-0 w-full h-full flex flex-col items-center justify-center bg-black/50">
-                    <Loader className="w-12 h-12 animate-spin text-white" />
-                    <p className="text-white mt-4 text-lg font-semibold">Scanning...</p>
+                      <Loader className="w-12 h-12 animate-spin text-white" />
+                      <p className="text-white mt-4 text-lg font-semibold">Scanning...</p>
                     </div>
                 )}
             </div>
