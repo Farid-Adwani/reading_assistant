@@ -1,41 +1,69 @@
 'use server';
 
-import {ImageAnnotatorClient} from '@google-cloud/vision';
+import {
+  TextractClient,
+  DetectDocumentTextCommand,
+} from '@aws-sdk/client-textract';
 
 export async function recognizeText(
   imageDataUri: string
 ): Promise<{text?: string | null; error?: string}> {
-  try {
-    const client = new ImageAnnotatorClient();
+  if (
+    !process.env.AWS_ACCESS_KEY_ID ||
+    !process.env.AWS_SECRET_ACCESS_KEY ||
+    !process.env.AWS_REGION
+  ) {
+    const errorMsg = 'AWS credentials or region are not configured in the environment variables.';
+    console.error(errorMsg);
+    return { error: errorMsg };
+  }
 
-    // Remove 'data:image/jpeg;base64,' or similar prefix
+  try {
+    const client = new TextractClient({
+      region: process.env.AWS_REGION,
+      credentials: {
+        accessKeyId: process.env.AWS_ACCESS_KEY_ID,
+        secretAccessKey: process.env.AWS_SECRET_ACCESS_KEY,
+      },
+    });
+
+    // Remove 'data:image/jpeg;base64,' or similar prefix and convert to buffer
     const base64ImageData = imageDataUri.substring(
       imageDataUri.indexOf(',') + 1
     );
+    const imageBuffer = Buffer.from(base64ImageData, 'base64');
 
-    const request = {
-      image: {
-        content: base64ImageData,
+    const command = new DetectDocumentTextCommand({
+      Document: {
+        Bytes: imageBuffer,
       },
-      features: [{type: 'TEXT_DETECTION'}],
-    };
+    });
 
-    const [result] = await client.textDetection(request);
-    const detections = result.textAnnotations;
+    const result = await client.send(command);
+    const blocks = result.Blocks;
 
-    if (!detections || detections.length === 0 || !detections[0].description) {
+    if (!blocks) {
       return {error: 'No text found in the image.'};
     }
 
-    // The first annotation is the full text
-    const fullText = detections[0].description;
+    // Filter for LINE blocks and join their text
+    const lines = blocks
+      .filter((block) => block.BlockType === 'LINE' && block.Text)
+      .map((block) => block.Text);
+
+    const fullText = lines.join(' ');
+    
+    if (!fullText) {
+      return {error: 'No text could be extracted.'}
+    }
+
     return {text: fullText};
   } catch (err: any) {
-    console.error('Google Cloud Vision API Error:', err);
+    console.error('AWS Textract API Error:', err);
     // Forward a user-friendly error message
     return {
       error:
-        `Failed to call Vision API: ${err.message}` ||
+        `Failed to call AWS Textract: ${err.message}` ||
         'An unexpected error occurred during text recognition.',
     };
   }
