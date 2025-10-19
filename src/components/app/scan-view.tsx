@@ -2,7 +2,6 @@
 
 import { useState, useRef, useEffect } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 import { Textarea } from '@/components/ui/textarea';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
@@ -237,8 +236,8 @@ export function ScanView() {
         />
       </CardContent>
       <CardFooter>
-        <Link href={`/read?text=${encodeURIComponent(text)}`} passHref className={!text.trim() ? "pointer-events-none w-full" : "w-full"}>
-          <Button disabled={!text.trim()} className="w-full" size="lg" asChild>
+        <Link href={`/read?text=${encodeURIComponent(text)}`} passHref legacyBehavior={!text.trim() ? undefined : true} className="w-full">
+          <Button asChild disabled={!text.trim()} className="w-full" size="lg">
             <span className="w-full">Start Reading</span>
           </Button>
         </Link>
