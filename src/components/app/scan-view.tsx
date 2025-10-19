@@ -236,8 +236,16 @@ export function ScanView() {
         />
       </CardContent>
       <CardFooter>
-        <Link href={`/read?text=${encodeURIComponent(text)}`} className="w-full" aria-disabled={!text.trim()} tabIndex={!text.trim() ? -1 : undefined} style={{pointerEvents: !text.trim() ? 'none' : 'auto'}}>
-          <Button asChild disabled={!text.trim()} className="w-full" size="lg">
+        <Link href={`/read?text=${encodeURIComponent(text)}`} className="w-full"
+          aria-disabled={!text.trim()}
+          tabIndex={!text.trim() ? -1 : undefined}
+          onClick={(e) => {
+            if (!text.trim()) {
+              e.preventDefault();
+            }
+          }}
+        >
+          <Button disabled={!text.trim()} className="w-full" size="lg">
             <span className="w-full">Start Reading</span>
           </Button>
         </Link>
