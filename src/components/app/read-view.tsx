@@ -5,7 +5,7 @@ import { useSearchParams } from 'next/navigation';
 import { Word } from './word';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardFooter, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
-import { Mic, MicOff, Loader, CheckCircle, Volume2 } from 'lucide-react';
+import { Mic, MicOff, Loader, CheckCircle, Volume2, AlertCircle } from 'lucide-react';
 import { Slider } from '@/components/ui/slider';
 import { Label } from '@/components/ui/label';
 import { useToast } from '@/hooks/use-toast';
@@ -25,6 +25,13 @@ const normalizeWord = (word: string) => word.replace(/[^a-zA-Z0-9'-]/g, '').toLo
 type RecognitionStatus = 'idle' | 'listening' | 'processing' | 'complete';
 const encouragements = ["Great!", "Nice!", "Awesome!", "Keep it up!", "Excellent!"];
 
+interface Feedback {
+    type: 'encouragement' | 'correction' | 'completion';
+    message: string;
+    spokenWord?: string;
+    correctWord?: string;
+  }
+
 export function ReadView() {
   const searchParams = useSearchParams();
   const { toast } = useToast();
@@ -37,7 +44,7 @@ export function ReadView() {
   const [wordStates, setWordStates] = useState<('pending' | 'correct' | 'incorrect')[]>(() => Array(words.length).fill('pending'));
   const [fontSize, setFontSize] = useState(24);
   const [liveTranscript, setLiveTranscript] = useState('');
-  const [feedbackMessage, setFeedbackMessage] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<Feedback | null>(null);
   
   const recognitionRef = useRef<any>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
@@ -109,14 +116,20 @@ export function ReadView() {
       }
       tempCurrentWordIndex++;
       const encouragement = encouragements[Math.floor(Math.random() * encouragements.length)];
-      setFeedbackMessage(encouragement);
+      setFeedback({ type: 'encouragement', message: encouragement });
     } else {
       if (tempWordStates[tempCurrentWordIndex] !== 'incorrect') {
         tempWordStates[tempCurrentWordIndex] = 'incorrect';
         madeChange = true;
       }
-      feedbackToSpeak = `You said '${transcript.split(' ').pop()}'. The correct word is '${words[tempCurrentWordIndex]}'. Let's try that word again.`;
-      setFeedbackMessage(feedbackToSpeak);
+      const spokenWord = transcript.split(' ').pop() || '';
+      feedbackToSpeak = `You said '${spokenWord}'. The correct word is '${words[tempCurrentWordIndex]}'. Let's try that word again.`;
+      setFeedback({
+        type: 'correction',
+        message: "Here's a suggestion:",
+        spokenWord: spokenWord,
+        correctWord: words[tempCurrentWordIndex],
+      });
     }
   
     if (madeChange) {
@@ -131,7 +144,7 @@ export function ReadView() {
         masterListeningSwitch.current = false;
         setRecognitionStatus('complete');
         const finalMessage = "Excellent! You have completed the text. Well done.";
-        setFeedbackMessage(finalMessage);
+        setFeedback({ type: 'completion', message: finalMessage });
         playAudioFeedback(finalMessage, () => {});
       }
     };
@@ -236,7 +249,7 @@ export function ReadView() {
       }
       
       setCurrentWordIndex(newCurrentWordIndex);
-      setFeedbackMessage(null);
+      setFeedback(null);
       setLiveTranscript('');
       masterListeningSwitch.current = true;
       startRecognition();
@@ -275,23 +288,30 @@ export function ReadView() {
   const isCompleteOrHasErrors = recognitionStatus === 'complete' || wordStates.some(s => s === 'incorrect');
 
   const getFeedbackVariant = () => {
-    if (recognitionStatus === 'complete' || (feedbackMessage && encouragements.includes(feedbackMessage))) {
+    if (!feedback) return "default";
+    switch(feedback.type) {
+      case 'completion':
+      case 'encouragement':
         return "success";
-    }
-    if (wordStates.includes('incorrect') && feedbackMessage && !encouragements.includes(feedbackMessage)) {
+      case 'correction':
         return "destructive";
+      default:
+        return "default";
     }
-    return "default";
   }
 
   const getFeedbackTitle = () => {
-    if (recognitionStatus === 'complete') {
-      return "Great job!";
-    }
-    if (feedbackMessage && encouragements.includes(feedbackMessage)) {
+    if (!feedback) return null;
+    switch(feedback.type) {
+      case 'completion':
+        return "Great job!";
+      case 'encouragement':
         return "Keep going!";
+      case 'correction':
+        return "Suggestion";
+      default:
+        return "Suggestion";
     }
-    return "Suggestion";
   }
 
   return (
@@ -340,11 +360,23 @@ export function ReadView() {
                 className="bg-muted text-muted-foreground h-24 resize-none"
                 placeholder="Your speech will appear here..."
             />
-            {feedbackMessage && (
+            {feedback && (
               <Alert variant={getFeedbackVariant()} className="mt-4">
+                 {feedback.type === 'correction' ? <AlertCircle className="h-4 w-4" /> : <CheckCircle className="h-4 w-4" />}
                 <AlertTitle>{getFeedbackTitle()}</AlertTitle>
                 <AlertDescription>
-                  {feedbackMessage}
+                  {feedback.type === 'correction' ? (
+                     <div className="space-y-1">
+                        <p>
+                            You said: <strong className="font-semibold text-destructive/90">{feedback.spokenWord}</strong>
+                        </p>
+                        <p>
+                            The correct word is: <strong className="font-semibold text-green-600 dark:text-green-500">{feedback.correctWord}</strong>
+                        </p>
+                     </div>
+                  ) : (
+                    feedback.message
+                  )}
                 </AlertDescription>
               </Alert>
             )}
