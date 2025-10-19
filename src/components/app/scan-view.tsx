@@ -2,32 +2,38 @@
 
 import { useState, useRef, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
+import { createWorker } from 'tesseract.js';
 import { Textarea } from '@/components/ui/textarea';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
-import { Camera, ScanText, Loader, AlertCircle } from 'lucide-react';
+import { Camera, ScanText, Loader, AlertCircle, Upload } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
-import { recognizeTextFromImage } from '@/app/actions/recognize-text';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import Image from 'next/image';
 
 export function ScanView() {
   const [text, setText] = useState('');
   const [isScanning, setIsScanning] = useState(false);
   const [hasCameraPermission, setHasCameraPermission] = useState<boolean | null>(null);
-  
+  const [uploadedImage, setUploadedImage] = useState<string | null>(null);
+
   const router = useRouter();
   const { toast } = useToast();
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     const getCameraPermission = async () => {
       try {
-        const stream = await navigator.mediaDevices.getUserMedia({ video: { 
-          facingMode: "environment",
-          width: { ideal: 1920 },
-          height: { ideal: 1080 }
-        } });
+        const stream = await navigator.mediaDevices.getUserMedia({ 
+          video: { 
+            facingMode: "environment",
+            width: { ideal: 1920 },
+            height: { ideal: 1080 }
+          } 
+        });
         streamRef.current = stream;
         setHasCameraPermission(true);
         if (videoRef.current) {
@@ -36,11 +42,6 @@ export function ScanView() {
       } catch (error) {
         console.error('Error accessing camera:', error);
         setHasCameraPermission(false);
-        toast({
-          variant: 'destructive',
-          title: 'Camera Access Denied',
-          description: 'Please enable camera permissions in your browser settings to use this feature.',
-        });
       }
     };
 
@@ -51,8 +52,37 @@ export function ScanView() {
         streamRef.current.getTracks().forEach(track => track.stop());
       }
     };
-  }, [toast]);
-  
+  }, []);
+
+  const recognizeText = async (imageSource: string | HTMLCanvasElement) => {
+    setIsScanning(true);
+    setText('');
+    toast({
+        title: "Scanning Text...",
+        description: "This may take a moment depending on the image.",
+    });
+
+    const worker = await createWorker('eng');
+    try {
+        const { data: { text: recognizedText } } = await worker.recognize(imageSource);
+        setText(recognizedText);
+        toast({
+            title: "Text Recognized",
+            description: "The text from the image has been extracted.",
+        });
+    } catch (error) {
+        console.error("Tesseract Error:", error);
+        toast({
+            variant: 'destructive',
+            title: "Scan Failed",
+            description: "Could not recognize text from the image. Please try again with a clearer image.",
+        });
+    } finally {
+        await worker.terminate();
+        setIsScanning(false);
+    }
+};
+
 
   const handleStartReading = () => {
     if (text.trim()) {
@@ -60,9 +90,8 @@ export function ScanView() {
     }
   };
 
-  const handleScanText = async () => {
+  const handleScanFromCamera = async () => {
     if (!videoRef.current) return;
-    setIsScanning(true);
     
     const canvas = document.createElement('canvas');
     canvas.width = videoRef.current.videoWidth;
@@ -70,74 +99,100 @@ export function ScanView() {
     const context = canvas.getContext('2d');
     if (context) {
       context.drawImage(videoRef.current, 0, 0, canvas.width, canvas.height);
-      const dataUri = canvas.toDataURL('image/jpeg');
-      
-      try {
-        const resultText = await recognizeTextFromImage(dataUri);
-        setText(resultText);
-        toast({
-          title: "Text Recognized",
-          description: "The text from the camera has been extracted.",
-        })
-      } catch (error) {
-        console.error("Text recognition error", error);
-        toast({
-          variant: 'destructive',
-          title: "Scan Failed",
-          description: "Could not recognize text from the image. Please make sure the Cloud Vision API is enabled for your project and that billing is set up.",
-        })
-      }
+      recognizeText(canvas);
     }
-    setIsScanning(false);
   }
+
+  const handleFileChange = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (file) {
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        const result = e.target?.result as string;
+        setUploadedImage(result);
+        recognizeText(result);
+      };
+      reader.readAsDataURL(file);
+    }
+  };
+
+  const handleUploadClick = () => {
+    fileInputRef.current?.click();
+  };
 
   return (
     <Card className="w-full max-w-2xl shadow-lg">
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
-          <Camera className="w-6 h-6" />
-          Scan Text
+          <ScanText className="w-6 h-6" />
+          Extract Text for Reading
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-4">
-        <div className="relative w-full aspect-[4/3] bg-muted rounded-lg overflow-hidden border">
-          <video ref={videoRef} className="w-full h-full object-cover" autoPlay muted playsInline />
-          {isScanning && (
-            <div className="absolute inset-0 w-full h-full flex flex-col items-center justify-center bg-black/50">
-              <Loader className="w-12 h-12 animate-spin text-white" />
-              <p className="text-white mt-4 text-lg font-semibold">Scanning...</p>
+        <Tabs defaultValue="camera" className="w-full">
+          <TabsList className="grid w-full grid-cols-2">
+            <TabsTrigger value="camera"><Camera className="mr-2"/> From Camera</TabsTrigger>
+            <TabsTrigger value="upload"><Upload className="mr-2"/> From File</TabsTrigger>
+          </TabsList>
+          <TabsContent value="camera">
+            <div className="relative w-full aspect-[4/3] bg-muted rounded-lg overflow-hidden border mt-4">
+              <video ref={videoRef} className="w-full h-full object-cover" autoPlay muted playsInline />
+              {isScanning && (
+                <div className="absolute inset-0 w-full h-full flex flex-col items-center justify-center bg-black/50">
+                  <Loader className="w-12 h-12 animate-spin text-white" />
+                  <p className="text-white mt-4 text-lg font-semibold">Scanning...</p>
+                </div>
+              )}
+              {hasCameraPermission === false && (
+                <div className="absolute inset-0 w-full h-full flex flex-col items-center justify-center p-4 bg-background">
+                   <Alert variant="destructive">
+                    <AlertCircle className="h-4 w-4" />
+                    <AlertTitle>Camera Access Required</AlertTitle>
+                    <AlertDescription>
+                      Please allow camera access in your browser settings to use this feature.
+                    </AlertDescription>
+                  </Alert>
+                </div>
+              )}
+               {hasCameraPermission === null && (
+                <div className="absolute inset-0 w-full h-full flex items-center justify-center bg-background">
+                  <Loader className="w-8 h-8 animate-spin" />
+                  <p className="ml-2">Requesting camera access...</p>
+                </div>
+               )}
             </div>
-          )}
-          {hasCameraPermission === false && (
-            <div className="absolute inset-0 w-full h-full flex flex-col items-center justify-center p-4 bg-background">
-               <Alert variant="destructive">
-                <AlertCircle className="h-4 w-4" />
-                <AlertTitle>Camera Access Required</AlertTitle>
-                <AlertDescription>
-                  Please allow camera access in your browser settings to use this feature.
-                </AlertDescription>
-              </Alert>
+             <Button onClick={handleScanFromCamera} disabled={isScanning || !hasCameraPermission} className="w-full mt-4">
+              {isScanning ? (
+                <>
+                  <Loader className="mr-2 h-5 w-5 animate-spin" /> Scanning...
+                </>
+              ) : (
+                <>
+                  <ScanText className="mr-2 h-5 w-5" /> Scan Text from Camera
+                </>
+              )}
+            </Button>
+          </TabsContent>
+          <TabsContent value="upload">
+            <div className="relative w-full aspect-[4/3] bg-muted rounded-lg overflow-hidden border mt-4 flex items-center justify-center">
+                {uploadedImage ? (
+                    <Image src={uploadedImage} alt="Uploaded for OCR" layout="fill" objectFit="contain" />
+                ) : (
+                    <p className="text-muted-foreground">Image preview will appear here</p>
+                )}
+                {isScanning && !videoRef.current && (
+                    <div className="absolute inset-0 w-full h-full flex flex-col items-center justify-center bg-black/50">
+                    <Loader className="w-12 h-12 animate-spin text-white" />
+                    <p className="text-white mt-4 text-lg font-semibold">Scanning...</p>
+                    </div>
+                )}
             </div>
-          )}
-           {hasCameraPermission === null && (
-            <div className="absolute inset-0 w-full h-full flex items-center justify-center bg-background">
-              <Loader className="w-8 h-8 animate-spin" />
-              <p className="ml-2">Requesting camera access...</p>
-            </div>
-           )}
-        </div>
-
-        <Button onClick={handleScanText} disabled={isScanning || !hasCameraPermission} className="w-full">
-          {isScanning ? (
-            <>
-              <Loader className="mr-2 h-5 w-5 animate-spin" /> Scanning...
-            </>
-          ) : (
-            <>
-              <ScanText className="mr-2 h-5 w-5" /> Scan Text
-            </>
-          )}
-        </Button>
+            <input type="file" ref={fileInputRef} onChange={handleFileChange} accept="image/*" className="hidden" />
+            <Button onClick={handleUploadClick} disabled={isScanning} className="w-full mt-4">
+                <Upload className="mr-2 h-5 w-5" /> Upload & Scan Image
+            </Button>
+          </TabsContent>
+        </Tabs>
 
         <Textarea
           value={text}
